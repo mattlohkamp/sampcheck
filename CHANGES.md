@@ -4,10 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [1.1.0] - Unreleased
 
+### Added
+
+- Short loops and single-cycle files with no saved root note play in tune: their pitch is detected, and marked "(detected)" in the details. A saved root note always wins.
+- The details show the detected note beside a saved one, in place of the old "Loop pitch" and "Nearest note", which were wrong for loops of more than one cycle.
+
 ### Changed
 
 - "Check for updates" opens a dialog that shows the answer, the download and anything that goes wrong. It used to appear at the foot of the window.
 - When the daily check finds a new version, the link is at the top, next to Options.
+- The octave for the computer keyboard is a box in the MIDI row, from -5 to +5. It used to be two buttons at the bottom.
 
 ## [1.0.0] - 2026-12-28
 

@@ -6,8 +6,7 @@ See the README for what works today.
 
 ## Next
 
-1. Detect the pitch of short loops that have no saved root note, and mark it as detected.
-2. Play stereo files in stereo.
+1. Play stereo files in stereo.
 
 ## Then
 

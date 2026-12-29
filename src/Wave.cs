@@ -13,6 +13,7 @@ namespace SampCheck
         public int Rate;
         public int LoopStart = -1, LoopEnd = -1;   // LoopEnd is inclusive, as in the file
         public double Root = 60;        // MIDI note, with fraction
+        bool rootSaved;
         public List<KeyValuePair<string, string>> Info = new List<KeyValuePair<string, string>>();
 
         public bool HasLoop { get { return LoopStart >= 0; } }
@@ -56,7 +57,21 @@ namespace SampCheck
                 w.Describe(b.Length, System.IO.Path.GetExtension(path).TrimStart('.').ToUpperInvariant(), channels);
                 w.NoRoot(); w.NoLoop();
             }
+            w.FindPitch();
             return w;
+        }
+
+        /// <summary>Works out the note of a short loop, or of a short file that repeats evenly. It becomes the root note if none is saved.</summary>
+        void FindPitch()
+        {
+            double hz = Pitch.Detect(Data, HasLoop ? LoopStart : 0, HasLoop ? LoopLength : Data.Length, Rate, HasLoop);
+            if (hz == 0) return;
+            double midi = 69 + 12 * Math.Log(hz / 440, 2);
+            int near = (int)Math.Round(midi);
+            string note = NoteName(near) + " " + ((midi - near) * 100).ToString("+0.0;-0.0;0.0") + " cents";
+            int at = Info.FindIndex(i => i.Key == "Root note");
+            if (rootSaved) Info.Insert(at + 1, new KeyValuePair<string, string>("Detected note", note));
+            else { Root = midi; Info[at] = new KeyValuePair<string, string>("Root note", note + " (detected)"); }
         }
 
         /// <summary>Adds the facts that every format has.</summary>
@@ -162,7 +177,7 @@ namespace SampCheck
         internal void SetRoot(uint note, double cents)
         {
             if (note > 127) { Add("Root note", "invalid, using C4"); return; }
-            Root = note + cents / 100;
+            Root = note + cents / 100; rootSaved = true;
             Add("Root note", NoteName((int)note) + " (MIDI " + note + ")" + (cents == 0 ? "" : " " + cents.ToString("+0.0;-0.0") + " cents"));
         }
 
@@ -177,14 +192,6 @@ namespace SampCheck
             if (type != 0) Add("Loop type", (type == 1 ? "ping-pong" : type == 2 ? "backward" : "type " + type) + " (played forward)");
             if (loops > 1) Add("Loops stored", loops + " (using the first)");
             Add("Loop length", LoopLength.ToString("N0") + " samples");
-            double hz = (double)Rate / LoopLength;
-            if (hz >= 16)
-            {
-                double midi = 69 + 12 * Math.Log(hz / 440, 2);
-                int near = (int)Math.Round(midi);
-                Add("Loop pitch", hz.ToString("0.000") + " Hz");
-                Add("Nearest note", NoteName(near) + " " + ((midi - near) * 100).ToString("+0.0;-0.0;0.0") + " cents");
-            }
         }
 
         static void ReadInfo(byte[] b, int at, int end, List<KeyValuePair<string, string>> tags)

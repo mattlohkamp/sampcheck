@@ -43,10 +43,9 @@ namespace SampCheck
         readonly Label title = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, LinkColor = Theme.Env, ActiveLinkColor = Color.White, Margin = new Padding(12, 0, 6, 0) };
-        readonly Label octaveLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
         readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file");
-        readonly ComboBox deviceBox = Combo(165), channelBox = Combo(70);
+        readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), octaveBox = Combo(50, "-5", "-4", "-3", "-2", "-1", "0", "+1", "+2", "+3", "+4", "+5");
         readonly CheckBox curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked");
         readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
         readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
@@ -185,7 +184,16 @@ namespace SampCheck
             right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, previewCheck, Text_("Volume"), volume), 0, 2);
             right.Controls.Add(envView, 0, 3);
             right.Controls.Add(env, 0, 4);
-            right.Controls.Add(Row(Text_("MIDI in"), deviceBox, Push("Refresh", delegate { RefreshDevices(); }), Text_("Channel"), channelBox, Text_("Transpose"), transposeBox, velocityCheck), 0, 5);
+            // The device list gives way when the window is narrow.
+            var midiRow = Table(3, 1);
+            midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            deviceBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            midiRow.Controls.Add(Text_("MIDI in"), 0, 0);
+            midiRow.Controls.Add(deviceBox, 1, 0);
+            midiRow.Controls.Add(Row_(Push("Refresh", delegate { RefreshDevices(); }), Text_("Channel"), channelBox, Text_("Transpose"), transposeBox, velocityCheck, Text_("Octave"), octaveBox), 2, 0);
+            right.Controls.Add(midiRow, 0, 5);
             right.Controls.Add(piano, 0, 6);
 
             var split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(1100, 600), Margin = new Padding(0), FixedPanel = FixedPanel.Panel1 };
@@ -193,20 +201,14 @@ namespace SampCheck
             split.Panel1.Controls.Add(tree);
             split.Panel2.Controls.Add(right);
 
-            var bottom = Table(2, 1);
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            bottom.Controls.Add(status, 0, 0);
-            bottom.Controls.Add(Row_(octaveLabel, Push("Octave -", delegate { SetOctave(octave - 1); }), Push("Octave +", delegate { SetOctave(octave + 1); })), 1, 0);
-
             var main = Table(1, 3);
             main.Padding = new Padding(8, 6, 8, 4);
             main.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             main.Controls.Add(top, 0, 0);
             main.Controls.Add(split, 0, 1);
-            main.Controls.Add(bottom, 0, 2);
+            main.Controls.Add(status, 0, 2);
             Controls.Add(main);
         }
 
@@ -268,8 +270,9 @@ namespace SampCheck
             joinBox.SelectedIndexChanged += apply; viewBox.SelectedIndexChanged += apply; channelBox.SelectedIndexChanged += apply;
             loopBox.SelectedIndexChanged += apply;
             // Back to the list, so that the arrow keys go on browsing.
-            foreach (ComboBox c in new[] { joinBox, viewBox, loopBox }) c.DropDownClosed += delegate { tree.Focus(); };
+            foreach (ComboBox c in new[] { joinBox, viewBox, loopBox, octaveBox }) c.DropDownClosed += delegate { tree.Focus(); };
             curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
+            octaveBox.SelectedIndexChanged += delegate { SetOctave(octaveBox.SelectedIndex - 5); };
             transposeBox.ValueChanged += apply; volume.ValueChanged += apply;
             deviceBox.SelectedIndexChanged += delegate { if (!loading) OpenDevice(); };
             timer.Tick += delegate
@@ -455,8 +458,8 @@ namespace SampCheck
         void SetOctave(int value)
         {
             ReleaseKeys();
-            octave = Math.Max(-3, Math.Min(4, value));
-            octaveLabel.Text = "Z = " + Wave.NoteName(48 + 12 * octave) + "   Q = " + Wave.NoteName(60 + 12 * octave);
+            octave = Math.Max(-5, Math.Min(5, value));
+            octaveBox.SelectedIndex = octave + 5;
         }
 
         void RefreshDevices()
@@ -552,7 +555,7 @@ namespace SampCheck
             channelBox.SelectedIndex = (int)Num(s, "channel", 0, 0, 16);
             transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
             volume.Value = (int)Num(s, "volume", 60, 0, 100);
-            octave = (int)Num(s, "octave", 0, -3, 4);
+            octave = (int)Num(s, "octave", 0, -5, 5);
             loopBox.SelectedIndex = (int)Num(s, "loop", 1, 0, 2);
             previewCheck.Checked = Num(s, "preview", 1, 0, 1) == 1;
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;

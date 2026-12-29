@@ -64,6 +64,21 @@ class T {
     finally{cu.DeleteSubKeyTree(key,false);}
     Ok(Path.GetFullPath(@"C:\\.")==@"C:\"&&Path.GetFullPath(@"C:\Windows\.")==@"C:\Windows","folder paths survive the trip");
     }
+    if(part=="pitch"){
+    Func<Func<int,double>,int,int,bool,double> det=(fn,len,rate,mark)=>{var x=new float[len+20];for(int i=0;i<x.Length;i++)x[i]=(float)fn(i-10);return Pitch.Detect(x,10,len,rate,mark);};
+    foreach(var q in new[]{"401 4 44100","600 1 44100","64 1 16744","4 1 1047","8000 200 44100","337 1 44100","16000 250 48000","2048 1 44100"}){var s=q.Split(' ');int len=int.Parse(s[0]),k=int.Parse(s[1]),rate=int.Parse(s[2]);double hz=(double)k*rate/len;
+      Func<int,double> sine=i=>.5*Math.Sin(2*Math.PI*k*i/len),rich=i=>{double v=0;for(int h=1;h<=5;h++)v+=Math.Sin(2*Math.PI*k*h*i/(double)len+h)/h;return .3*v;};
+      foreach(bool mark in new[]{true,false}) Ok(Math.Abs(det(sine,len,rate,mark)-hz)<1e-6*hz&&(len<20||Math.Abs(det(rich,len,rate,mark)-hz)<1e-6*hz),k+" cycles in "+len+(mark?", marked":", unmarked")+": "+hz.ToString("0.0")+" Hz");}
+    var r=new Random(5);var noise=new double[20000];for(int i=0;i<noise.Length;i++)noise[i]=r.NextDouble()-.5;
+    Ok(Math.Abs(det(i=>.5*Math.Sin(2*Math.PI*5*i/840)+.05*noise[i+10],840,44100,true)-262.5)<.01,"a little noise does no harm");
+    Ok(det(i=>noise[i+10],3000,44100,true)==0&&det(i=>noise[i+10],1500,44100,false)==0,"noise has no pitch");
+    Ok(det(i=>Math.Exp(-i/250.0)*Math.Sin(i/12.0),2000,44100,false)==0,"a short hit has no pitch");
+    Ok(det(i=>0,500,44100,true)==0&&det(i=>.3,500,44100,true)==0,"silence has no pitch");
+    Ok(det(i=>Math.Sin(i/20.0),16400,44100,true)==0,"long parts are left alone");
+    string pf=Path.Combine(d,"four.wav");Func<Wave,string,string> inf=(x,key)=>{foreach(var kv in x.Info)if(kv.Key==key)return kv.Value;return "";};
+    Sounds.Write(pf,44100,1,16,false,Sounds.Fill(401,i=>.5*Math.Sin(2*Math.PI*4*i/401)),-1,-1);var pw=Wave.Load(pf);Ok(Math.Abs(pw.Root-69)<.01&&inf(pw,"Root note")=="A4 -0.4 cents (detected)","used as the root note if none is saved: "+inf(pw,"Root note"));
+    Sounds.Write(pf,44100,1,16,false,Sounds.Fill(401,i=>.5*Math.Sin(2*Math.PI*4*i/401)),0,400);pw=Wave.Load(pf);Ok(pw.Root==60&&inf(pw,"Root note")=="C4 (MIDI 60)"&&inf(pw,"Detected note")=="A4 -0.4 cents","but a saved root note wins");
+    }
     if(part=="updates"){
     foreach(var v in new[]{"1.0.1 1.0.0 y","1.10.0 1.9.0 y","1.0.0 1.0.0-dev.7 y","1.0.0 1.0.0 n","1.0.0 1.1.0-dev.2 n","0.9.0 1.0.0 n","junk 1.0.0 n"," 1.0.0 n","1.1.0-beta 1.0.0 n"}){var q=v.Split(' ');Ok(Updates.IsNewer(q[0],q[1])==(q[2]=="y"),"'"+q[0]+"' over "+q[1]+": "+q[2]);}
     byte[] file=new byte[300000];new Random(4).NextBytes(file);string sum;using(var sha=System.Security.Cryptography.SHA256.Create())sum=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLower();
