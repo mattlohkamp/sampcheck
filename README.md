@@ -30,7 +30,7 @@ It opens WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
 
 The first release is on its way, in two flavours:
 
-- **Installer:** adds SampCheck to your Start menu. No admin rights needed.
+- **Installer:** adds SampCheck to your Start menu. Choose where it goes, and whether it's for everyone or just you (which needs no admin rights).
 - **Standalone:** a zip with just the exe. Unzip it anywhere, even a USB stick, and it keeps its settings beside it.
 
 Until then you can build it yourself on any 64-bit Windows 10 or 11 PC: download this repo and double-click `build.cmd`. You don't need any developer tools.

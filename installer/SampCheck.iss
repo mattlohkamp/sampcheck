@@ -14,7 +14,10 @@ AppSupportURL=https://github.com/mattlohkamp/sampcheck/issues
 VersionInfoVersion={#FileVersion}
 DefaultDirName={autopf}\SampCheck
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+; Always ask who it is for and where it goes, on upgrades too. All users, in Program Files, is the suggestion.
+PrivilegesRequired=admin
+UsePreviousPrivileges=no
+DisableDirPage=no
 UsedUserAreasWarning=no
 ; Makes Explorer look again, or it can keep showing an old icon
 ChangesAssociations=yes
@@ -59,3 +62,30 @@ Root: HKCU; Subkey: "Software\Classes\Drive\shell\SampCheck"; Flags: dontcreatek
 
 [Run]
 Filename: "{app}\SampCheck.exe"; Description: "{cm:LaunchProgram,SampCheck}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Someone who had it for all users and now picks "only for me", or the reverse, would end up with two copies.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Root, Code, I: Integer;
+  Key, Uninstaller, Who: String;
+begin
+  Result := '';
+  if IsAdminInstallMode then begin Root := HKCU; Who := 'just for you'; end
+  else begin Root := HKLM64; Who := 'for all users'; end;
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D0E5A52-3C0B-4B57-9A54-2C6B1C7F9E13}_is1';
+  if not RegQueryStringValue(Root, Key, 'UninstallString', Uninstaller) then Exit;
+  Uninstaller := RemoveQuotes(Uninstaller);
+  if not FileExists(Uninstaller) then Exit;
+  if SuppressibleMsgBox('SampCheck is already installed ' + Who + ', in ' + ExtractFileDir(Uninstaller) + '.' + #13#10#13#10 +
+    'Remove that copy, so you only have one? Your settings are kept.', mbConfirmation, MB_YESNO, IDYES) <> IDYES then Exit;
+  if not ShellExec('', Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_SHOW, ewWaitUntilTerminated, Code) then
+  begin
+    Result := 'The other copy could not be removed. Try again, or keep both copies.';
+    Exit;
+  end;
+  // The uninstaller finishes in a second process, and must be done before new files go in.
+  for I := 1 to 120 do
+    if FileExists(Uninstaller) then Sleep(250);
+  if FileExists(Uninstaller) then Result := 'The other copy is still being removed. Wait a moment and try again.';
+end;
