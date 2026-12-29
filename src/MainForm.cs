@@ -1,0 +1,451 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+[assembly: System.Reflection.AssemblyTitle("SampCheck")]
+[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+
+namespace SampCheck
+{
+    public class MainForm : Form, IMessageFilter
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
+
+        // Computer keyboard, as in a tracker: Z is C3 and Q is C4. The rows overlap.
+        static readonly Keys[] Lower = { Keys.Z, Keys.S, Keys.X, Keys.D, Keys.C, Keys.V, Keys.G, Keys.B, Keys.H, Keys.N, Keys.J, Keys.M, Keys.Oemcomma, Keys.L, Keys.OemPeriod, Keys.OemSemicolon, Keys.OemQuestion };
+        static readonly Keys[] Upper = { Keys.Q, Keys.D2, Keys.W, Keys.D3, Keys.E, Keys.R, Keys.D5, Keys.T, Keys.D6, Keys.Y, Keys.D7, Keys.U, Keys.I, Keys.D9, Keys.O, Keys.D0, Keys.P };
+
+        class Slider { public TrackBar Bar; public NumericUpDown Box; public double Max; public Func<double> Get; public Action<double> Set; }
+
+        readonly Engine engine = new Engine();
+        readonly AudioOut audio;
+        readonly MidiIn midi;
+        readonly Dictionary<Keys, int> held = new Dictionary<Keys, int>();
+        readonly List<Slider> sliders = new List<Slider>();
+        readonly Timer timer = new Timer { Interval = 30 };
+        readonly string settingsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt");
+
+        readonly TextBox pathBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
+        readonly FolderTree tree = new FolderTree();
+        readonly WaveView waveView = new WaveView();
+        readonly EnvelopeView envView;
+        readonly Piano piano;
+        readonly TextBox info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, TabStop = false };
+        readonly Label title = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Label octaveLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
+        readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
+        readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only");
+        readonly ComboBox deviceBox = Combo(230), channelBox = Combo(70);
+        readonly CheckBox loopCheck = Check("Use loop"), curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity");
+        readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
+        readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
+        int octave;
+        string lastFile = "", error = "", wantedDevice = "";
+        bool loading = true;
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm(args.Length > 0 ? args[0] : null));
+        }
+
+        MainForm(string open)
+        {
+            SuspendLayout();
+            AutoScaleDimensions = new SizeF(96, 96);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Font = new Font("Segoe UI", 9f);
+            Text = "SampCheck";
+            BackColor = Theme.Back; ForeColor = Theme.Text;
+            ClientSize = new Size(1120, 760);
+            MinimumSize = new Size(960, 640);
+            StartPosition = FormStartPosition.CenterScreen;
+            KeyPreview = true;
+
+            envView = new EnvelopeView(engine.Env);
+            piano = new Piano(engine) { Margin = new Padding(0, 6, 0, 0) };
+            midi = new MidiIn(engine);
+            Build();
+            Colour(this);
+            title.Font = new Font("Segoe UI Semibold", 11f);
+            info.Font = new Font("Consolas", 9f);
+            status.ForeColor = Theme.Dim;
+            ResumeLayout(true);
+
+            Wire();
+            Dictionary<string, string> saved = ReadSettings();
+            RefreshDevices();
+            loading = false;
+            Apply();
+            audio = new AudioOut(engine);
+            timer.Start();
+            Application.AddMessageFilter(this);
+
+            string start = open, last;
+            if (start == null && saved.TryGetValue("path", out last)) start = last;
+            Shown += delegate { if (!string.IsNullOrEmpty(start)) Go(start); tree.Focus(); };
+        }
+
+        static ComboBox Combo(int width, params string[] items)
+        {
+            var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = width, Anchor = AnchorStyles.Left };
+            c.Items.AddRange(items);
+            return c;
+        }
+        static CheckBox Check(string text) { return new CheckBox { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 3, 3, 3) }; }
+        static NumericUpDown Number(decimal min, decimal max, int places, int width)
+        {
+            return new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = places, Width = width, BorderStyle = BorderStyle.FixedSingle, Anchor = AnchorStyles.Left };
+        }
+        static Label Text_(string text) { return new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 3, 0) }; }
+        static Button Push(string text, EventHandler click)
+        {
+            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left, Margin = new Padding(4, 1, 0, 1), TabStop = false };
+            b.FlatAppearance.BorderColor = Theme.Grid;
+            b.Click += click;
+            return b;
+        }
+        static TableLayoutPanel Table(int columns, int rows)
+        {
+            return new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = columns, RowCount = rows, Margin = new Padding(0) };
+        }
+        static FlowLayoutPanel Row(params Control[] items)
+        {
+            var f = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+            f.Controls.AddRange(items);
+            return f;
+        }
+
+        void Build()
+        {
+            var top = Table(3, 1);
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            top.Controls.Add(Text_("Folder"), 0, 0);
+            pathBox.Anchor = AnchorStyles.Left | AnchorStyles.Right; pathBox.Dock = DockStyle.None;
+            top.Controls.Add(pathBox, 1, 0);
+            top.Controls.Add(Row_(Push("Go", delegate { Go(pathBox.Text); }), Push("Browse...", delegate { Browse(); })), 2, 0);
+
+            var header = Table(2, 1);
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.Controls.Add(title, 0, 0);
+            header.Controls.Add(Row_(Text_("View"), viewBox, Text_("Between samples"), joinBox), 1, 0);
+
+            var waveRow = Table(2, 1);
+            waveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66));
+            waveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
+            waveView.Margin = new Padding(0, 0, 6, 0); info.Margin = new Padding(0);
+            waveRow.Controls.Add(waveView, 0, 0);
+            waveRow.Controls.Add(info, 1, 0);
+
+            var env = Table(4, 1);
+            for (int i = 0; i < 4; i++) env.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+            env.Controls.Add(MakeSlider("Attack (ms)", Envelope.MaxA, () => engine.Env.A, v => engine.Env.A = v), 0, 0);
+            env.Controls.Add(MakeSlider("Decay (ms)", Envelope.MaxD, () => engine.Env.D, v => engine.Env.D = v), 1, 0);
+            env.Controls.Add(MakeSlider("Sustain (%)", 0, () => engine.Env.S, v => engine.Env.S = v), 2, 0);
+            env.Controls.Add(MakeSlider("Release (ms)", Envelope.MaxR, () => engine.Env.R, v => engine.Env.R = v), 3, 0);
+
+            var right = Table(1, 7);
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+            envView.Margin = new Padding(0);
+            channelBox.Items.Add("All");
+            for (int i = 1; i <= 16; i++) channelBox.Items.Add(i.ToString());
+            right.Controls.Add(header, 0, 0);
+            right.Controls.Add(waveRow, 0, 1);
+            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopCheck, Text_("Volume"), volume), 0, 2);
+            right.Controls.Add(envView, 0, 3);
+            right.Controls.Add(env, 0, 4);
+            right.Controls.Add(Row(Text_("MIDI in"), deviceBox, Push("Refresh", delegate { RefreshDevices(); }), Text_("Channel"), channelBox, Text_("Transpose"), transposeBox, velocityCheck), 0, 5);
+            right.Controls.Add(piano, 0, 6);
+
+            var split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(1100, 600), Margin = new Padding(0), FixedPanel = FixedPanel.Panel1 };
+            split.SplitterDistance = 270; split.SplitterWidth = 6; split.TabStop = false;
+            split.Panel1.Controls.Add(tree);
+            split.Panel2.Controls.Add(right);
+
+            var bottom = Table(2, 1);
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            bottom.Controls.Add(status, 0, 0);
+            bottom.Controls.Add(Row_(octaveLabel, Push("Octave -", delegate { SetOctave(octave - 1); }), Push("Octave +", delegate { SetOctave(octave + 1); })), 1, 0);
+
+            var main = Table(1, 3);
+            main.Padding = new Padding(8, 6, 8, 4);
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+            main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            main.Controls.Add(top, 0, 0);
+            main.Controls.Add(split, 0, 1);
+            main.Controls.Add(bottom, 0, 2);
+            Controls.Add(main);
+        }
+
+        static FlowLayoutPanel Row_(params Control[] items)
+        {
+            FlowLayoutPanel f = Row(items);
+            f.AutoSize = true; f.AutoSizeMode = AutoSizeMode.GrowAndShrink; f.Dock = DockStyle.None; f.Anchor = AnchorStyles.Right;
+            return f;
+        }
+
+        Control MakeSlider(string name, double max, Func<double> get, Action<double> set)
+        {
+            var s = new Slider { Max = max, Get = get, Set = set };
+            s.Bar = new TrackBar { Minimum = 0, Maximum = 1000, TickStyle = TickStyle.None, SmallChange = 10, LargeChange = 50, Dock = DockStyle.Fill, AutoSize = false, Margin = new Padding(0) };
+            s.Box = Number(0, max > 0 ? (decimal)(max * 1000) : 100, 0, 70);
+            s.Box.Anchor = AnchorStyles.Right;
+            s.Bar.Scroll += delegate { set(max > 0 ? EnvelopeView.FromScale(s.Bar.Value / 1000.0, max) : Math.Round(s.Bar.Value / 1000.0, 2)); ShowEnvelope(); };
+            s.Box.ValueChanged += delegate { if (loading) return; set((double)s.Box.Value / (max > 0 ? 1000 : 100)); ShowEnvelope(); };
+            sliders.Add(s);
+            var t = Table(2, 2);
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            t.Controls.Add(Text_(name), 0, 0);
+            t.Controls.Add(s.Box, 1, 0);
+            t.Controls.Add(s.Bar, 0, 1);
+            t.SetColumnSpan(s.Bar, 2);
+            return t;
+        }
+
+        static void Colour(Control parent)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c is TextBox || c is NumericUpDown || c is ComboBox || c is Button) { c.BackColor = Theme.Field; c.ForeColor = Theme.Text; }
+                else if (c is TrackBar) c.BackColor = Theme.Back;
+                if (!(c is NumericUpDown)) Colour(c);
+            }
+        }
+
+        void Wire()
+        {
+            tree.FilePicked += LoadFile;
+            tree.AfterSelect += delegate { var p = tree.SelectedNode.Tag as string; if (p != null) pathBox.Text = p; };
+            pathBox.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Go(pathBox.Text); } };
+            pathBox.Enter += delegate { BeginInvoke((Action)pathBox.SelectAll); };
+            envView.Edited += delegate { ShowEnvelope(); };
+            EventHandler apply = delegate { Apply(); };
+            joinBox.SelectedIndexChanged += apply; viewBox.SelectedIndexChanged += apply; channelBox.SelectedIndexChanged += apply;
+            loopCheck.CheckedChanged += apply; curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
+            transposeBox.ValueChanged += apply; volume.ValueChanged += apply;
+            deviceBox.SelectedIndexChanged += delegate { if (!loading) OpenDevice(); };
+            timer.Tick += delegate
+            {
+                piano.Poll();
+                string s = error != "" ? error : audio.Status + (midi.Last == "" ? "" : "     MIDI: " + midi.Last);
+                if (status.Text != s) status.Text = s;
+            };
+            Deactivate += delegate { ReleaseKeys(); };
+            FormClosing += delegate { WriteSettings(); };
+            FormClosed += delegate { timer.Stop(); midi.Dispose(); audio.Dispose(); };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            int dark = 1;
+            DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+        }
+
+        void Go(string path)
+        {
+            error = tree.Go(path) ?? "";
+            if (error == "") tree.Focus();
+        }
+
+        void Browse()
+        {
+            using (var d = new FolderBrowserDialog { Description = "Choose a folder of wav files", ShowNewFolderButton = false })
+            {
+                if (Directory.Exists(pathBox.Text)) d.SelectedPath = pathBox.Text;
+                else if (File.Exists(pathBox.Text)) d.SelectedPath = Path.GetDirectoryName(pathBox.Text);
+                if (d.ShowDialog(this) == DialogResult.OK) Go(d.SelectedPath);
+            }
+        }
+
+        void LoadFile(string path)
+        {
+            lastFile = path;
+            title.Text = Path.GetFileName(path);
+            held.Clear();
+            try
+            {
+                Wave w = Wave.Load(path);
+                engine.Wave = w;
+                var s = new StringBuilder();
+                foreach (KeyValuePair<string, string> k in w.Info) s.AppendLine(k.Key.PadRight(14) + k.Value);
+                info.Text = s.ToString();
+                piano.Root = (int)Math.Round(w.Root);
+                error = "";
+            }
+            catch (Exception e)
+            {
+                engine.Wave = null;
+                info.Text = "";
+                error = "Can't read " + title.Text + ": " + e.Message.Trim();
+                waveView.Message = e.Message.Trim();
+            }
+            piano.Invalidate();
+            ShowWave();
+        }
+
+        void ShowWave() { waveView.Show(engine.Wave, engine.Join, viewBox.SelectedIndex == 1); }
+
+        void Apply()
+        {
+            if (loading) return;
+            engine.Join = (Join)joinBox.SelectedIndex;
+            engine.UseLoop = loopCheck.Checked;
+            engine.Env.Curved = curveCheck.Checked;
+            engine.Volume = (float)Math.Pow(volume.Value / 100.0, 2);
+            int channel = channelBox.SelectedIndex, transpose = (int)transposeBox.Value;
+            if (channel != midi.Channel || transpose != midi.Transpose) engine.AllOff();    // or their note-offs would be missed
+            midi.Channel = channel; midi.Transpose = transpose;
+            midi.Velocity = velocityCheck.Checked;
+            ShowWave();
+            ShowEnvelope();
+            SetOctave(octave);
+        }
+
+        void ShowEnvelope()
+        {
+            bool was = loading;
+            loading = true;
+            foreach (Slider s in sliders)
+            {
+                double v = s.Get();
+                s.Bar.Value = (int)Math.Round(1000 * (s.Max > 0 ? EnvelopeView.ToScale(v, s.Max) : v));
+                s.Box.Value = Math.Max(s.Box.Minimum, Math.Min(s.Box.Maximum, (decimal)Math.Round(v * (s.Max > 0 ? 1000 : 100))));
+            }
+            loading = was;
+            envView.Invalidate();
+        }
+
+        void SetOctave(int value)
+        {
+            ReleaseKeys();
+            octave = Math.Max(-3, Math.Min(4, value));
+            octaveLabel.Text = "Z = " + Wave.NoteName(48 + 12 * octave) + "   Q = " + Wave.NoteName(60 + 12 * octave);
+        }
+
+        void RefreshDevices()
+        {
+            bool was = loading;
+            loading = true;
+            deviceBox.Items.Clear();
+            deviceBox.Items.Add("(none)");
+            foreach (string d in MidiIn.Devices()) deviceBox.Items.Add(d);
+            int i = wantedDevice == "" ? 0 : deviceBox.Items.IndexOf(wantedDevice);
+            // With nothing chosen before, use the first device there is.
+            if (wantedDevice == "" && deviceBox.Items.Count > 1) i = 1;
+            deviceBox.SelectedIndex = Math.Max(0, i);
+            loading = was;
+            OpenDevice(false);
+        }
+
+        void OpenDevice(bool chosen = true)
+        {
+            if (chosen) wantedDevice = (string)deviceBox.SelectedItem;
+            string problem = midi.Open(deviceBox.SelectedIndex - 1);
+            error = problem == null ? "" : "MIDI input " + deviceBox.SelectedItem + ": " + problem;
+        }
+
+        void ReleaseKeys()
+        {
+            foreach (int note in held.Values) engine.NoteOff(note);
+            held.Clear();
+        }
+
+        /// <summary>Plays notes from the computer keyboard, whichever control has focus, except while typing.</summary>
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != 0x100 && m.Msg != 0x101) return false;
+            var key = (Keys)(int)((long)m.WParam & 0xFFFF);
+            int note;
+            if (m.Msg == 0x101)
+            {
+                if (!held.TryGetValue(key, out note)) return false;
+                held.Remove(key);
+                if (!held.ContainsValue(note)) engine.NoteOff(note);
+                return true;
+            }
+            if (ActiveForm != this || (ModifierKeys & (Keys.Control | Keys.Alt)) != 0) return false;
+            Control focus = Control.FromChildHandle(m.HWnd);
+            if (focus == pathBox) return false;
+            bool number = focus is NumericUpDown || (focus != null && focus.Parent is NumericUpDown);
+            if (number && key == Keys.Enter) { tree.Focus(); return true; }     // leaving the box applies the value
+            if (number && ((key >= Keys.D0 && key <= Keys.D9) || key == Keys.OemMinus || key == Keys.OemPeriod)) return false;
+
+            if (key == Keys.OemMinus || key == Keys.Oemplus) { SetOctave(octave + (key == Keys.Oemplus ? 1 : -1)); return true; }
+            int i = Array.IndexOf(Lower, key), j = Array.IndexOf(Upper, key);
+            if (i < 0 && j < 0) return false;
+            if (!held.ContainsKey(key))
+            {
+                note = (i >= 0 ? 48 + i : 60 + j) + 12 * octave;
+                held[key] = note;
+                engine.NoteOn(note, 1);
+            }
+            return true;
+        }
+
+        Dictionary<string, string> ReadSettings()
+        {
+            var s = new Dictionary<string, string>();
+            try { foreach (string line in File.ReadAllLines(settingsPath)) { int i = line.IndexOf('='); if (i > 0) s[line.Substring(0, i)] = line.Substring(i + 1); } }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Envelope e = engine.Env;
+            e.A = Num(s, "attack", e.A, 0, Envelope.MaxA); e.D = Num(s, "decay", e.D, 0, Envelope.MaxD);
+            e.S = Num(s, "sustain", e.S, 0, 1); e.R = Num(s, "release", e.R, 0, Envelope.MaxR);
+            joinBox.SelectedIndex = (int)Num(s, "join", 0, 0, 2);
+            viewBox.SelectedIndex = (int)Num(s, "view", 0, 0, 1);
+            channelBox.SelectedIndex = (int)Num(s, "channel", 0, 0, 16);
+            transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
+            volume.Value = (int)Num(s, "volume", 60, 0, 100);
+            octave = (int)Num(s, "octave", 0, -3, 4);
+            loopCheck.Checked = Num(s, "loop", 1, 0, 1) == 1;
+            curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
+            velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
+            s.TryGetValue("midi", out wantedDevice);
+            wantedDevice = wantedDevice ?? "";
+            return s;
+        }
+
+        static double Num(Dictionary<string, string> s, string key, double fallback, double min, double max)
+        {
+            string t; double v;
+            if (!s.TryGetValue(key, out t) || !double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v)) return fallback;
+            return Math.Max(min, Math.Min(max, v));
+        }
+
+        void WriteSettings()
+        {
+            Envelope e = engine.Env;
+            var lines = new List<string>();
+            Action<string, object> put = (k, v) => lines.Add(k + "=" + Convert.ToString(v, CultureInfo.InvariantCulture));
+            put("path", File.Exists(lastFile) ? lastFile : pathBox.Text);
+            put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
+            put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopCheck.Checked ? 1 : 0);
+            put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octave);
+            put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            try { File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+}

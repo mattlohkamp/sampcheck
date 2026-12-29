@@ -1,0 +1,5 @@
+# Built by build.cmd
+*.exe
+
+# Written by the app when it closes
+/settings.txt
