@@ -70,6 +70,10 @@ const
 var
   Choice: String;      // 'update', 'new', or empty if nothing was asked
 
+// Inno's own ShellExec refuses to start Setup itself.
+function ShellExecute(Window: HWND; Verb, FileName, Params, Dir: String; Show: Integer): THandle;
+  external 'ShellExecuteW@shell32.dll stdcall';
+
 function Given(Name: String): Boolean;
 var
   I: Integer;
@@ -95,8 +99,8 @@ end;
 
 function InitializeSetup: Boolean;
 var
-  Dir, Version, Mode: String;
-  Root, Code: Integer;
+  Dir, Version, Mode, Params: String;
+  Root, I: Integer;
 begin
   Result := True;
   Choice := ExpandConstant('{param:choice}');
@@ -132,8 +136,10 @@ begin
   // Setup can't change who it is for once it is running, so start it again if need be.
   if (Mode = '/ALLUSERS') = IsAdminInstallMode then Exit;
   Result := False;
-  if not ShellExec('', ExpandConstant('{srcexe}'), Mode + ' /CHOICE=' + Choice + ' ' + GetCmdTail, '', SW_SHOW, ewNoWait, Code) then
-    MsgBox('Setup could not continue: ' + SysErrorMessage(Code), mbError, MB_OK);
+  Params := Mode + ' /CHOICE=' + Choice;
+  for I := 1 to ParamCount do Params := Params + ' "' + ParamStr(I) + '"';
+  if ShellExecute(0, 'open', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL) <= 32 then
+    MsgBox('Setup could not continue. Try running it again.', mbError, MB_OK);
 end;
 
 procedure InitializeWizard;
