@@ -14,71 +14,105 @@ AppSupportURL=https://github.com/mattlohkamp/sampcheck/issues
 VersionInfoVersion={#FileVersion}
 DefaultDirName={autopf}\SampCheck
 DisableProgramGroupPage=yes
-; Always ask who it is for and where it goes, on upgrades too. All users, in Program Files, is the suggestion.
-PrivilegesRequired=admin
-UsePreviousPrivileges=no
-DisableDirPage=no
-UsedUserAreasWarning=no
-; Makes Explorer look again, or it can keep showing an old icon
-ChangesAssociations=yes
-PrivilegesRequiredOverridesAllowed=dialog commandline
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
-UninstallDisplayIcon={app}\SampCheck.exe
-WizardStyle=modern
-SetupIconFile=..\src\SampCheck.ico
-SolidCompression=yes
-OutputDir=..\dist
-OutputBaseFilename=SampCheck-{#Version}-setup
+; The [Code]
+const
+  Key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D0E5A52-3C0B-4B57-9A54-2C6B1C7F9E13}_is1';
 
-[Tasks]
-Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
-Name: explorermenu; Description: "Add ""SampCheck Here"" to the right-click menu for folders"; Flags: unchecked
-
-[Files]
-Source: "..\SampCheck.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
-
-[Icons]
-Name: "{autoprograms}\SampCheck"; Filename: "{app}\SampCheck.exe"
-Name: "{autodesktop}\SampCheck"; Filename: "{app}\SampCheck.exe"; Tasks: desktopicon
-
-[Registry]
-; The same entries as src\ExplorerMenu.cs
-Root: HKA; Subkey: "Software\Classes\Directory\shell\SampCheck"; ValueType: string; ValueData: "SampCheck Here"; Flags: uninsdeletekey; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Directory\shell\SampCheck"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\SampCheck.exe"""; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Directory\shell\SampCheck\command"; ValueType: string; ValueData: """{app}\SampCheck.exe"" ""%V\."""; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\SampCheck"; ValueType: string; ValueData: "SampCheck Here"; Flags: uninsdeletekey; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\SampCheck"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\SampCheck.exe"""; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\SampCheck\command"; ValueType: string; ValueData: """{app}\SampCheck.exe"" ""%V\."""; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Drive\shell\SampCheck"; ValueType: string; ValueData: "SampCheck Here"; Flags: uninsdeletekey; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Drive\shell\SampCheck"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\SampCheck.exe"""; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\Drive\shell\SampCheck\command"; ValueType: string; ValueData: """{app}\SampCheck.exe"" ""%V\."""; Tasks: explorermenu
-; Clean up if it was switched on inside the app instead
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\SampCheck"; Flags: dontcreatekey uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\SampCheck"; Flags: dontcreatekey uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Drive\shell\SampCheck"; Flags: dontcreatekey uninsdeletekey
-
-[Run]
-Filename: "{app}\SampCheck.exe"; Description: "{cm:LaunchProgram,SampCheck}"; Flags: nowait postinstall skipifsilent
-
-[Code]
-// Someone who had it for all users and now picks "only for me", or the reverse, would end up with two copies.
-function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Root, Code, I: Integer;
-  Key, Uninstaller, Who: String;
+  Choice: String;      // 'update', 'new', or empty if nothing was asked
+
+function Given(Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then Result := True;
+end;
+
+function Who(Root: Integer): String;
+begin
+  if Root = HKCU then Result := 'just for you' else Result := 'for everyone';
+end;
+
+// The folder of a copy installed for everyone (HKLM64) or for this user (HKCU).
+function FindCopy(Root: Integer; var Dir, Version: String): Boolean;
+begin
+  Result := RegQueryStringValue(Root, Key, 'InstallLocation', Dir);
+  Dir := RemoveBackslashUnlessRoot(Dir);
+  Result := Result and FileExists(AddBackslash(Dir) + 'SampCheck.exe');
+  if not RegQueryStringValue(Root, Key, 'DisplayVersion', Version) then Version := '';
+end;
+
+function InitializeSetup: Boolean;
+var
+  Dir, Version, Mode: String;
+  Root, Code: Integer;
+begin
+  Result := True;
+  Choice := ExpandConstant('{param:choice}');
+  if WizardSilent or (Choice <> '') then Exit;
+
+  Mode := '';
+  if Given('/ALLUSERS') then Mode := '/ALLUSERS';
+  if Given('/CURRENTUSER') then Mode := '/CURRENTUSER';
+
+  Root := HKLM64;
+  if not FindCopy(Root, Dir, Version) then Root := HKCU;
+  Choice := 'new';
+  if FindCopy(Root, Dir, Version) then
+    case TaskDialogMsgBox('SampCheck is already installed',
+      'Version ' + Version + ' is installed ' + Who(Root) + ', in:' + #13#10 + Dir + #13#10#13#10 + 'This is version {#Version}.',
+      mbInformation, MB_YESNOCANCEL, ['&Update', 'Install in a &new location'], 0) of
+      IDYES:
+        begin
+          Choice := 'update';
+          if Root = HKCU then Mode := '/CURRENTUSER' else Mode := '/ALLUSERS';
+        end;
+      IDCANCEL: begin Result := False; Exit; end;
+    end;
+
+  if Mode = '' then
+    case TaskDialogMsgBox('Who should be able to use SampCheck?', 'Installing for everyone puts it in Program Files, unless you pick another folder. It needs administrator rights.',
+      mbInformation, MB_YESNOCANCEL, ['&Everyone on this PC', 'Just &me'], IDYES) of
+      IDYES: Mode := '/ALLUSERS';
+      IDNO: Mode := '/CURRENTUSER';
+      IDCANCEL: begin Result := False; Exit; end;
+    end;
+
+  // Setup can't change who it is for once it is running, so start it again if need be.
+  if (Mode = '/ALLUSERS') = IsAdminInstallMode then Exit;
+  Result := False;
+  if not ShellExec('', ExpandConstant('{srcexe}'), Mode + ' /CHOICE=' + Choice + ' ' + GetCmdTail, '', SW_SHOW, ewNoWait, Code) then
+    MsgBox('Setup could not continue: ' + SysErrorMessage(Code), mbError, MB_OK);
+end;
+
+procedure InitializeWizard;
+begin
+  if Choice = 'new' then WizardForm.DirEdit.Text := ExpandConstant('{param:dir|{autopf}\SampCheck}');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectDir) and (Choice = 'update');
+end;
+
+// Offers to remove a copy that this install is not replacing. Returns what went wrong, if anything did.
+function RemoveCopy(Root: Integer): String;
+var
+  Dir, Version, Uninstaller: String;
+  Same: Boolean;
+  Code, I: Integer;
 begin
   Result := '';
-  if IsAdminInstallMode then begin Root := HKCU; Who := 'just for you'; end
-  else begin Root := HKLM64; Who := 'for all users'; end;
-  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D0E5A52-3C0B-4B57-9A54-2C6B1C7F9E13}_is1';
+  if not FindCopy(Root, Dir, Version) then Exit;
+  Same := (Root = HKCU) <> IsAdminInstallMode;
+  if Same and (CompareText(Dir, RemoveBackslashUnlessRoot(WizardDirValue)) = 0) then Exit;
   if not RegQueryStringValue(Root, Key, 'UninstallString', Uninstaller) then Exit;
   Uninstaller := RemoveQuotes(Uninstaller);
   if not FileExists(Uninstaller) then Exit;
-  if SuppressibleMsgBox('SampCheck is already installed ' + Who + ', in ' + ExtractFileDir(Uninstaller) + '.' + #13#10#13#10 +
-    'Remove that copy, so you only have one? Your settings are kept.', mbConfirmation, MB_YESNO, IDYES) <> IDYES then Exit;
+  if SuppressibleMsgBox('There is another copy of SampCheck, installed ' + Who(Root) + ', in:' + #13#10 + Dir + #13#10#13#10 +
+    'Remove it, so you only have one? Your settings are kept.', mbConfirmation, MB_YESNO, IDYES) <> IDYES then Exit;
   if not ShellExec('', Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_SHOW, ewWaitUntilTerminated, Code) then
   begin
     Result := 'The other copy could not be removed. Try again, or keep both copies.';
@@ -88,4 +122,10 @@ begin
   for I := 1 to 120 do
     if FileExists(Uninstaller) then Sleep(250);
   if FileExists(Uninstaller) then Result := 'The other copy is still being removed. Wait a moment and try again.';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := RemoveCopy(HKLM64);
+  if Result = '' then Result := RemoveCopy(HKCU);
 end;

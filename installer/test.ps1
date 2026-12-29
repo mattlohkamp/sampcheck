@@ -48,35 +48,55 @@ public static class Windows {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, StringBuilder s, int flags, int ms, out IntPtr r);
     static string Text(IntPtr h) { var s = new StringBuilder(500); IntPtr r; SendMessageTimeout(h, 13, (IntPtr)500, s, 2, 500, out r); return s.ToString(); }
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+    public static bool Click(string text) {
+        bool done = false;
+        EnumWindows((h, p) => { if (IsWindowVisible(h)) EnumChildWindows(h, (c, q) => { if (!done && IsWindowVisible(c) && Text(c).Replace("&", "") == text) done = PostMessage(c, 0xF5, IntPtr.Zero, IntPtr.Zero); return !done; }, p); return !done; }, IntPtr.Zero);
+        return done;
+    }
     public static string All() {
         var found = new List<string>();
         EnumWindows((h, p) => { if (IsWindowVisible(h)) { found.Add(Text(h)); EnumChildWindows(h, (c, q) => { if (IsWindowVisible(c)) found.Add(Text(c)); return true; }, p); } return true; }, IntPtr.Zero);
-        return string.Join("|", found.ToArray());
+        return string.Join("|", found.ToArray()).Replace("&", "");
     }
 }
 '@
-function Assert-Asks($options, $text) {
-    $p = Start-Process $setup $options -PassThru
-    for ($i = 0; $i -lt 60 -and -not ([Windows]::All()).Contains($text); $i++) { Start-Sleep -Milliseconds 250 }
-    $seen = [Windows]::All()
-    taskkill /f /t /pid $p.Id | Out-Null
-    if (-not $seen.Contains($text)) { "windows: $seen" }
-    Assert-That $seen.Contains($text) "an upgrade shows '$text'"
+# Clicks through the installer. Each step is the text to wait for, then the button to press, if any.
+function Test-Wizard($what, $steps) {
+    Start-Process $setup '/NORESTART'
+    foreach ($step in $steps) {
+        $text, $button = $step
+        for ($i = 0; $i -lt 60 -and -not ([Windows]::All()).Contains($text); $i++) { Start-Sleep -Milliseconds 250 }
+        $seen = [Windows]::All()
+        if (-not $seen.Contains($text)) { "windows: $seen" }
+        Assert-That $seen.Contains($text) "${what}: shows '$text'"
+        if ($button) { Start-Sleep -Milliseconds 700; Assert-That ([Windows]::Click($button)) "${what}: clicks '$button'" }
+    }
+    Get-Process | Where-Object { $_.Name -like 'SampCheck-*-setup*' } | Stop-Process -Force
+    Start-Sleep 1
 }
-Assert-Asks '' 'Select Setup Install Mode'
-Assert-Asks '/CURRENTUSER' 'Select Destination Location'
+Test-Wizard 'update' @(@('Install in a new location', 'Update'), @('Select Additional Tasks', ''))
+Test-Wizard 'new location' @(@('Update', 'Install in a new location'), @('Just me', 'Everyone on this PC'), @("$env:ProgramFiles\SampCheck", ''), @('Select Destination Location', ''))
 
 # Upgrading in place keeps the folder and settings. Switching to all users leaves one copy, in Program Files.
 Set-Content $roaming 'volume=17'
 Install-App '/CURRENTUSER'
-Assert-That ((Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') 'an upgrade keeps the folder and settings'
+Assert-That ((Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') 'an update keeps the folder and settings'
 Install-App '/ALLUSERS'
 Assert-That (Test-Path "$env:ProgramFiles\SampCheck\SampCheck.exe") 'all users goes in Program Files'
 Assert-That (-not (Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') 'the other copy is gone and the settings stay'
 Install-App "/CURRENTUSER /DIR=`"$app`" /TASKS=explorermenu"
 Assert-That (-not (Test-Path "$env:ProgramFiles\SampCheck\SampCheck.exe") -and (Test-Path $classes)) 'and the same the other way round'
 
+$moved = "$env:LOCALAPPDATA\SampCheck moved"
+Install-App "/CURRENTUSER /DIR=`"$moved`""
+Assert-That ((Test-Path "$moved\SampCheck.exe") -and -not (Test-Path "$app\SampCheck.exe")) 'a new location replaces the old one'
+Install-App "/CURRENTUSER"
+Assert-That (Test-Path "$moved\SampCheck.exe") 'and is remembered'
+$app = $moved
+
 Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
 for ($i = 0; $i -lt 40 -and (Test-Path "$app\SampCheck.exe"); $i++) { Start-Sleep -Milliseconds 250 }
+Start-Sleep 1
 Assert-That (-not (Test-Path "$app\SampCheck.exe") -and -not (Test-Path $menu)) 'uninstaller removes both'
 Assert-That (-not (Test-Path $classes)) 'and the folder menu item'
