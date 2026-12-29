@@ -39,8 +39,9 @@ class T {
     }
     if(part.StartsWith("fuzz")){
     // bad files, damaged in their headers, and for Ogg half the time in the sound instead
-    var rnd=new Random(1);string source=part=="fuzzogg"?"tone.ogg":part=="fuzzaiff"?"loop.aiff":"attack-loop.wav";byte[] good=File.ReadAllBytes(Path.Combine(d,source));int bad=0,odd=0,area=part=="fuzzogg"?5000:130,runs=part=="fuzzogg"?1500:3000;string tmp=Path.Combine(d,part+Path.GetExtension(source));
-    for(int i=0;i<runs;i++){var b=(byte[])good.Clone();for(int k=0;k<6;k++)b[part=="fuzzogg"&&i%2==1?area+rnd.Next(b.Length-area):rnd.Next(area)]=(byte)rnd.Next(256);if(i%3==0)Array.Resize(ref b,rnd.Next(b.Length));if(part!="fuzz"){for(int k=0;k<Math.Min(b.Length,4);k++)b[k]=good[k];if(part=="fuzzogg")for(int k=26;k<Math.Min(b.Length,40);k++)b[k]=good[k];}File.WriteAllBytes(tmp,b);if(part!="fuzz"&&b.Length<(part=="fuzzogg"?40:12))continue;try{var w=Wave.Load(tmp);var e=new Engine{Wave=w};e.Env.S=1;e.NoteOn(60,1);Run(e,64,R);}catch(InvalidDataException){bad++;}catch(Exception ex){odd++;if(odd<4)Console.WriteLine(ex);}}
+    var rnd=new Random(1);string source=part=="fuzzogg"?"tone.ogg":part=="fuzzaiff"?"loop.aiff":"attack-loop.wav";byte[] good=File.ReadAllBytes(Path.Combine(d,source));string marks="";int differ=0,bad=0,odd=0,area=part=="fuzzogg"?5000:130,runs=part=="fuzzogg"?1500:3000;string tmp=Path.Combine(d,part+Path.GetExtension(source));
+    for(int i=0;i<runs;i++){var b=(byte[])good.Clone();for(int k=0;k<6;k++)b[part=="fuzzogg"&&i%2==1?area+rnd.Next(b.Length-area):rnd.Next(area)]=(byte)rnd.Next(256);if(i%3==0)Array.Resize(ref b,rnd.Next(b.Length));if(part!="fuzz"){for(int k=0;k<Math.Min(b.Length,4);k++)b[k]=good[k];if(part=="fuzzogg")for(int k=26;k<Math.Min(b.Length,40);k++)b[k]=good[k];}File.WriteAllBytes(tmp,b);if(part!="fuzz"&&b.Length<(part=="fuzzogg"?40:12))continue;try{if(part!="fuzzogg"){var m=Marks.Read(tmp);marks=m.Loop+" "+(m.Root>=0);}var w=Wave.Load(tmp);if(part!="fuzzogg"&&marks!=w.HasLoop+" "+w.Info.Exists(q=>q.Key=="Root note"&&q.Value.Contains("MIDI")))differ++;var e=new Engine{Wave=w};e.Env.S=1;e.NoteOn(60,1);Run(e,64,R);}catch(InvalidDataException){bad++;}catch(Exception ex){odd++;if(odd<4)Console.WriteLine(ex);}}
+    Ok(differ==0,"marks agree with loading, "+differ+" differ");
     Ok(odd==0,runs+" corrupted "+source+": "+bad+" rejected cleanly, "+odd+" crashes");
     }
     if(part=="formats"){
@@ -50,6 +51,8 @@ class T {
     Ok(og.LoopStart==1000&&og.LoopEnd==8999,"Ogg loop tags");
     var ai=Wave.Load(Path.Combine(d,"loop.aiff"));off=0;for(int i=0;i<ai.Data.Length;i++)off=Math.Max(off,Math.Abs(ai.Data[i]-.8*Math.Sin(i/9.0)));
     Ok(ai.Data.Length==2000&&ai.Rate==44100&&off<1e-4&&ai.LoopStart==300&&ai.LoopEnd==1500&&ai.Root==57.25,"AIFF sound, loop and root note");
+    Func<string,string> mk=n=>{var m=Marks.Read(Path.Combine(d,n));return m.Root+(m.Loop?" loop":"");};Sounds.Write(Path.Combine(d,"plain.wav"),44100,1,16,false,new double[9],-1,-1);
+    Ok(mk("attack-loop.wav")=="60 loop"&&mk("loop.aiff")=="57 loop"&&mk("tone.ogg")=="-1 loop"&&mk("tone.flac")=="-1"&&mk("plain.wav")=="-1","root note and loop marks");
     bool quit=false;try{Wave.Load(Path.Combine(d,"tone.ogg"),()=>true);}catch(OperationCanceledException){quit=true;}Ok(quit,"loading can be abandoned");
     }
     if(part=="explorer"){

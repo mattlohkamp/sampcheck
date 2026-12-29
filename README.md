@@ -11,6 +11,7 @@ It's one tiny Windows program, and it doesn't need anything else to run. Install
 - **Quick browsing.** Pick a file and it plays. Pick another and it moves on.
 - **Play it like an instrument.** Use a MIDI keyboard, your computer keyboard or the on-screen piano, with chords and sustain pedal.
 - **Loops that loop.** SampCheck uses the loop points and root note saved in your samples.
+- **See what's set up.** In the file list, an orange note marks files with a saved root note, and a green ring marks files with a loop.
 - **An envelope you can drag around.** Set attack, decay, sustain and release, and hear the difference as you play.
 - **Right there in Explorer.** Turn on "SampCheck Here" and you can right-click any folder to start listening. It's in the installer, and under Options in the app.
 - **A good look at the sound.** See the waveform and loop, plus the length, pitch, format and tags.

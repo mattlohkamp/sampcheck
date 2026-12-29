@@ -20,3 +20,4 @@ This will be 0.1.0, the first release.
 - An installer, and a standalone zip. The standalone version keeps its settings beside the exe.
 - Optional "SampCheck Here" in Explorer's right-click menu for folders and drives.
 - An icon: a sample with a hit and a loop, under an envelope.
+- Marks in the file list for files that store a root note or a loop.
