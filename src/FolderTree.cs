@@ -13,10 +13,15 @@ namespace SampCheck
     public class FolderTree : TreeView
     {
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int StrCmpLogicalW(string a, string b);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int message, IntPtr w, IntPtr l);
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
 
         public event Action<string> FilePicked;
+        public event Action<string> Failed;
+        public event Action<string, string> Renamed;        // old path, new path
         public IMessageFilter Keys;
+        public bool Renaming { get; private set; }
+        bool quiet;         // while the list is being rebuilt, selecting a file does not play it
 
         // While a mouse button is down, Windows handles this list's messages itself, past the form's key filter. So offer it the keys again here.
         // Typed letters are always dropped: they are notes, and the list would jump to the next name starting with that letter.
@@ -155,12 +160,141 @@ namespace SampCheck
         {
             base.OnNodeMouseClick(e);
             if (e.Button == MouseButtons.Left && e.Node == SelectedNode) Pick(e.Node);
+            if (e.Button == MouseButtons.Right) ShowMenu(e.Node, e.Location);
+        }
+
+        // The full path, or null for a line that only says something, such as "(no sound files)".
+        static string PathOf(TreeNode n) { return n == null ? null : n.Tag as string; }
+        // Drives can be opened and pasted into, but not dragged, renamed or deleted.
+        static bool IsItem(TreeNode n) { return PathOf(n) != null && n.Parent != null; }
+
+        void Try(Action action)
+        {
+            try { action(); }
+            catch (Exception e) { if (Failed != null) Failed(e.Message.Trim()); }
+        }
+
+        // Only ever offers a copy, so that a slip of the mouse can't move a sample out of its folder.
+        protected override void OnItemDrag(ItemDragEventArgs e)
+        {
+            base.OnItemDrag(e);
+            var n = (TreeNode)e.Item;
+            if (e.Button == MouseButtons.Left && IsItem(n)) Try(() => DoDragDrop(FileActions.Data(PathOf(n)), DragDropEffects.Copy));
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            TreeNode n = SelectedNode;
+            if (Renaming || PathOf(n) == null) return;
+            e.Handled = true;
+            if (e.KeyData == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.C)) CopyNode(n);
+            else if (e.KeyData == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.V)) PasteAt(n);
+            else if (e.KeyData == System.Windows.Forms.Keys.F2) StartRename(n);
+            else if (e.KeyData == System.Windows.Forms.Keys.Delete) DeleteNode(n);
+            else if (e.KeyData == System.Windows.Forms.Keys.F5) Reload(FolderOf(n));
+            else if (e.KeyData == System.Windows.Forms.Keys.Apps || e.KeyData == (System.Windows.Forms.Keys.Shift | System.Windows.Forms.Keys.F10)) ShowMenu(n, new Point(n.Bounds.Left, n.Bounds.Bottom));
+            else e.Handled = false;
+        }
+
+        void ShowMenu(TreeNode n, Point at)
+        {
+            string path = PathOf(n);
+            if (path == null) return;
+            bool file = Wave.IsSound(path) && File.Exists(path), item = IsItem(n);
+            var menu = new ContextMenuStrip();
+            Action<string, string, bool, Action> add = (text, keys, on, action) =>
+                menu.Items.Add(new ToolStripMenuItem(text, null, delegate { action(); }) { ShortcutKeyDisplayString = keys, Enabled = on });
+            if (file) { add("Play", "", true, () => { if (SelectedNode == n) Pick(n); else SelectedNode = n; }); menu.Items.Add(new ToolStripSeparator()); }
+            add("Copy", "Ctrl+C", item, () => CopyNode(n));
+            add("Copy as path", "", true, () => Try(() => Clipboard.SetText("\"" + path + "\"")));
+            add("Paste", "Ctrl+V", FileActions.CanPaste(), () => PasteAt(n));
+            menu.Items.Add(new ToolStripSeparator());
+            add("Rename", "F2", item, () => StartRename(n));
+            add("Delete", "Del", item, () => DeleteNode(n));
+            menu.Items.Add(new ToolStripSeparator());
+            add("Show in Explorer", "", true, () => Try(() => FileActions.ShowInExplorer(path)));
+            add("Refresh", "F5", true, () => Reload(FolderOf(n)));
+            add("Properties", "", true, () => Try(() => FileActions.Properties(Handle, path)));
+            menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
+            menu.Show(this, at);
+        }
+
+        static TreeNode FolderOf(TreeNode n) { return Directory.Exists(PathOf(n)) ? n : n.Parent; }
+
+        void CopyNode(TreeNode n) { if (IsItem(n)) Try(() => Clipboard.SetDataObject(FileActions.Data(PathOf(n)), true)); }
+
+        void PasteAt(TreeNode n)
+        {
+            TreeNode folder = FolderOf(n);
+            if (folder == null) return;
+            Try(() => FileActions.Paste(FindForm().Handle, PathOf(folder)));
+            Reload(folder);
+        }
+
+        void DeleteNode(TreeNode n)
+        {
+            if (!IsItem(n)) return;
+            string path = PathOf(n);
+            string what = Directory.Exists(path) ? "the folder \"" + n.Text + "\" and everything in it" : "\"" + n.Text + "\"";
+            if (MessageBox.Show(FindForm(), "Move " + what + " to the Recycle Bin?", "Delete", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            Try(() => FileActions.Recycle(FindForm().Handle, path));
+            if (!File.Exists(path) && !Directory.Exists(path)) { StopScan(n); n.Remove(); }
+        }
+
+        /// <summary>Reads a folder again, keeping the selection and what is playing.</summary>
+        public void Reload(TreeNode folder)
+        {
+            if (folder == null || PathOf(folder) == null) return;
+            string selected = PathOf(SelectedNode);
+            quiet = true;
+            BeginUpdate();
+            try
+            {
+                Open(folder);
+                TreeNode again = selected == null ? null : Find(folder.Nodes, selected);
+                if (again != null) SelectedNode = again;
+            }
+            finally { EndUpdate(); quiet = false; }
+        }
+
+        // Clicking a name twice plays it again, so unlike Explorer it takes F2 or the menu to rename.
+        void StartRename(TreeNode n)
+        {
+            if (!IsItem(n)) return;
+            LabelEdit = true; Renaming = true;
+            n.BeginEdit();
+            IntPtr box = SendMessage(Handle, 0x110F, IntPtr.Zero, IntPtr.Zero);
+            if (box == IntPtr.Zero) { LabelEdit = false; Renaming = false; return; }
+            // Selects the name without its extension.
+            if (!Directory.Exists(PathOf(n))) SendMessage(box, 0xB1, IntPtr.Zero, (IntPtr)Path.GetFileNameWithoutExtension(n.Text).Length);
+        }
+
+        protected override void OnAfterLabelEdit(NodeLabelEditEventArgs e)
+        {
+            base.OnAfterLabelEdit(e);
+            e.CancelEdit = true;        // the name shown is set below, once the file really has it
+            TreeNode n = e.Node; string label = e.Label;
+            BeginInvoke((Action)(() => { LabelEdit = false; Renaming = false; if (label != null) Rename(n, label); }));
+        }
+
+        public void Rename(TreeNode n, string name)
+        {
+            Try(() =>
+            {
+                StopScan(n);
+                string from = PathOf(n), to = FileActions.Rename(from, name);
+                if (to == from) return;
+                n.Tag = to; n.Text = Path.GetFileName(to);
+                if (Directory.Exists(to)) { bool open = n.IsExpanded; n.Collapse(); n.Nodes.Clear(); n.Nodes.Add(""); if (open) n.Expand(); }
+                if (Renamed != null) Renamed(from, to);
+            });
         }
 
         void Pick(TreeNode n)
         {
             var path = n.Tag as string;
-            if (path != null && Wave.IsSound(path) && File.Exists(path) && FilePicked != null) FilePicked(path);
+            if (!quiet && path != null && Wave.IsSound(path) && File.Exists(path) && FilePicked != null) FilePicked(path);
         }
 
         /// <summary>Opens a folder, or selects a file. Returns null, or what went wrong.</summary>

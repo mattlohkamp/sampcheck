@@ -249,6 +249,13 @@ namespace SampCheck
         {
             tree.FilePicked += LoadFile;
             tree.Keys = this;
+            tree.Failed += message => error = message;
+            tree.Renamed += (from, to) =>
+            {
+                if (lastFile == from) { lastFile = to; title.Text = Path.GetFileName(to); }
+                else if (lastFile.StartsWith(from + "\\")) lastFile = to + lastFile.Substring(from.Length);
+                if (tree.SelectedNode != null && tree.SelectedNode.Tag is string) pathBox.Text = (string)tree.SelectedNode.Tag;
+            };
             tree.AfterSelect += delegate { var p = tree.SelectedNode.Tag as string; if (p != null) pathBox.Text = p; };
             pathBox.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Go(pathBox.Text); } };
             pathBox.Enter += delegate { BeginInvoke((Action)pathBox.SelectAll); };
@@ -325,7 +332,7 @@ namespace SampCheck
                 catch (Exception e) { error = "Can't change Explorer's menu: " + e.Message.Trim(); }
             };
             menu.Items.Add(item);
-            menu.Closed += delegate { BeginInvoke((Action)menu.Dispose); };
+            menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(button, 0, button.Height);
         }
 
@@ -473,7 +480,7 @@ namespace SampCheck
             }
             if (ActiveForm != this || (ModifierKeys & (Keys.Control | Keys.Alt)) != 0) return false;
             Control focus = Control.FromChildHandle(m.HWnd);
-            if (focus == pathBox) return false;
+            if (focus == pathBox || tree.Renaming) return false;
             bool number = focus is NumericUpDown || (focus != null && focus.Parent is NumericUpDown);
             if (number && key == Keys.Enter) { tree.Focus(); return true; }     // leaving the box applies the value
             if (number && ((key >= Keys.D0 && key <= Keys.D9) || key == Keys.OemMinus || key == Keys.OemPeriod)) return false;

@@ -23,6 +23,7 @@ The first release.
 - Optional "SampCheck Here" in Explorer's right-click menu for folders and drives.
 - The version is shown under Options.
 - An icon: a sample with a hit and a loop, under an envelope.
+- Drag files out of the list, or copy, paste, rename and delete them there. Dragging always copies, and deleting uses the Recycle Bin.
 - Marks in the file list for files that store a root note or a loop.
 
 ### Known limits
