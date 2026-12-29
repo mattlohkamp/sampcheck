@@ -22,6 +22,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 UninstallDisplayIcon={app}\SampCheck.exe
 WizardStyle=modern
+SetupIconFile=..\src\SampCheck.ico
 SolidCompression=yes
 OutputDir=..\dist
 OutputBaseFilename=SampCheck-{#Version}-setup

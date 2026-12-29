@@ -14,7 +14,6 @@ See the README for what works today.
 
 - Test on Windows without the Media Feature Pack (N editions), which FLAC, MP3, M4A, AAC and WMA depend on.
 - Test with a real MIDI keyboard, high-DPI screens and other PCs.
-- Give the app its own icon.
 - Output device picker.
 - Check that the name isn't already taken.
 - Add a screenshot to the README.

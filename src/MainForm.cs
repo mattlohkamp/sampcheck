@@ -16,6 +16,9 @@ namespace SampCheck
 {
     public class MainForm : Form, IMessageFilter
     {
+        [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(IntPtr none);
+        [DllImport("user32.dll")] static extern IntPtr LoadImage(IntPtr module, IntPtr id, int type, int width, int height, int flags);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int message, IntPtr w, IntPtr l);
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
 
         // Computer keyboard, as in a tracker: Z is C3 and Q is C4. The rows overlap.
@@ -271,6 +274,18 @@ namespace SampCheck
             base.OnHandleCreated(e);
             int dark = 1;
             DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+        }
+
+        // The exe's own icon (32512 is the number the compiler gives it), at the exact sizes Windows wants for the title bar and taskbar.
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            for (int big = 0; big < 2; big++)
+            {
+                Size s = big == 1 ? SystemInformation.IconSize : SystemInformation.SmallIconSize;
+                IntPtr icon = LoadImage(GetModuleHandle(IntPtr.Zero), (IntPtr)32512, 1, s.Width, s.Height, 0);
+                if (icon != IntPtr.Zero) SendMessage(Handle, 0x80, (IntPtr)big, icon);
+            }
         }
 
         void Go(string path)
