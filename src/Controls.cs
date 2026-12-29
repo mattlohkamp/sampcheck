@@ -77,36 +77,51 @@ namespace SampCheck
             bool cyclic = loopLength > 0 && start == loopStart && count == loopLength;
             double offset = cyclic ? loopLength * Math.Ceiling(32.0 / loopLength) : 0;
 
-            var lo = new double[width]; var hi = new double[width];
+            // Stereo gets two lanes, left above right, at the same scale.
+            float[][] sides = wave.Right == null ? new[] { wave.Data } : new[] { wave.Data, wave.Right };
+            var low = new double[sides.Length][]; var high = new double[sides.Length][];
             double top = 1;
-            for (int x = 0; x < width; x++)
+            for (int c = 0; c < sides.Length; c++)
             {
-                if (per > 2)
+                float[] data = sides[c];
+                double[] lo = low[c] = new double[width], hi = high[c] = new double[width];
+                for (int x = 0; x < width; x++)
                 {
-                    int a = start + (int)(x * per), b = Math.Min(start + count, start + (int)((x + 1) * per) + 1);
-                    lo[x] = double.MaxValue; hi[x] = double.MinValue;
-                    for (int i = a; i < b; i++) { double v = wave.Data[i]; if (v < lo[x]) lo[x] = v; if (v > hi[x]) hi[x] = v; }
-                    if (a >= b) lo[x] = hi[x] = 0;
+                    if (per > 2)
+                    {
+                        int a = start + (int)(x * per), b = Math.Min(start + count, start + (int)((x + 1) * per) + 1);
+                        lo[x] = double.MaxValue; hi[x] = double.MinValue;
+                        for (int i = a; i < b; i++) { double v = data[i]; if (v < lo[x]) lo[x] = v; if (v > hi[x]) hi[x] = v; }
+                        if (a >= b) lo[x] = hi[x] = 0;
+                    }
+                    else lo[x] = hi[x] = Reader.At(data, start + count, cyclic ? count : 0, start + x * per + offset, 1, join);
+                    top = Math.Max(top, Math.Max(Math.Abs(lo[x]), Math.Abs(hi[x])));
                 }
-                else lo[x] = hi[x] = Reader.At(wave.Data, start + count, cyclic ? count : 0, start + x * per + offset, 1, join);
-                top = Math.Max(top, Math.Max(Math.Abs(lo[x]), Math.Abs(hi[x])));
             }
 
-            float mid = height / 2f, scale = (float)((height / 2f - 10 * Px) / top);
+            float lane = (float)height / sides.Length, scale = (float)((lane / 2 - (sides.Length == 1 ? 10 : 6) * Px) / top);
             using (var grid = new Pen(Theme.Grid))
-            {
-                g.DrawLine(grid, 0, mid, width, mid);
-                grid.DashStyle = DashStyle.Dash;
-                g.DrawLine(grid, 0, mid - scale, width, mid - scale);
-                g.DrawLine(grid, 0, mid + scale, width, mid + scale);
-            }
+            using (var dashed = new Pen(Theme.Grid) { DashStyle = DashStyle.Dash })
+                for (int c = 0; c < sides.Length; c++)
+                {
+                    float mid = lane * (c + .5f);
+                    g.DrawLine(grid, 0, mid, width, mid);
+                    g.DrawLine(dashed, 0, mid - scale, width, mid - scale);
+                    g.DrawLine(dashed, 0, mid + scale, width, mid + scale);
+                }
             if (loopLength > 0 && !loopView)
             {
                 float a = (float)((loopStart - start) / per), b = (float)((loopStart + loopLength - start) / per);
                 using (var fill = new SolidBrush(Color.FromArgb(28, Theme.Loop))) g.FillRectangle(fill, a, 0, Math.Max(1, b - a), height);
                 using (var pen = new Pen(Theme.Loop, Px)) { g.DrawLine(pen, a, 0, a, height); g.DrawLine(pen, b - Px, 0, b - Px, height); }
             }
+            for (int c = 0; c < sides.Length; c++) DrawSide(g, sides[c], start, count, per, low[c], high[c], lane * (c + .5f), scale);
+        }
 
+        void DrawSide(Graphics g, float[] data, int start, int count, double per, double[] lo, double[] hi, float mid, float scale)
+        {
+            int width = lo.Length;
+            g.SmoothingMode = SmoothingMode.None;
             using (var pen = new Pen(Theme.Wave, 1.5f * Px))
             {
                 if (per > 2)
@@ -132,7 +147,7 @@ namespace SampCheck
                 float r = 2.5f * Px;
                 using (var dot = new SolidBrush(Color.White))
                     for (int i = 0; i < count; i++)
-                        g.FillEllipse(dot, (float)(i / per) - r, mid - wave.Data[start + i] * scale - r, 2 * r, 2 * r);
+                        g.FillEllipse(dot, (float)(i / per) - r, mid - data[start + i] * scale - r, 2 * r, 2 * r);
             }
         }
     }

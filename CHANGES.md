@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Short loops and single-cycle files with no saved root note play in tune: their pitch is detected, and marked "(detected)" in the details. A saved root note always wins.
+- Stereo files play in stereo, and the waveform shows left above right. Files with more than two channels still play as mono.
+- "Use the detected note when the saved root is C4 and sounds wrong", under Options. Many programs save C4 when nobody has set a root note. It is off unless you turn it on.
+- Short loops and single-cycle files with no saved root note play in tune: their pitch is detected, and marked "(detected)" in the details. A saved root note wins, unless you turn on the option above.
 - The details show the detected note beside a saved one, in place of the old "Loop pitch" and "Nearest note", which were wrong for loops of more than one cycle.
 
 - "Collapse all" in the file list's right-click menu.

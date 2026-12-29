@@ -59,10 +59,11 @@ namespace SampCheck
 
         const uint AllStreams = 0xFFFFFFFE, FirstAudio = 0xFFFFFFFD;
 
-        /// <summary>Returns the samples mixed to mono.</summary>
-        public static unsafe float[] Decode(string path, Func<bool> cancelled, out int rate, out int channels)
+        /// <summary>Returns the left side of a stereo file and gives its right side too. Anything else comes back mixed to mono, and right is null.</summary>
+        public static unsafe float[] Decode(string path, Func<bool> cancelled, out float[] right, out int rate, out int channels)
         {
             IMFSourceReader reader = null;
+            right = null;
             try
             {
                 lock (gate) if (!started) { MFStartup(0x20070, 0); started = true; }
@@ -82,7 +83,7 @@ namespace SampCheck
                 type.GetUINT32(ref rateKey, out rate);
                 if (channels < 1 || rate < 1) throw new InvalidDataException("No usable audio in this file.");
 
-                var mono = new float[1 << 16];
+                float[] left = new float[1 << 16], other = null;
                 int n = 0;
                 while (true)
                 {
@@ -109,9 +110,11 @@ namespace SampCheck
                         {
                             int frames = length / 4 / channels;
                             if (n + (long)frames > Wave.MaxSamples) throw new InvalidDataException(Wave.TooLong);
-                            while (mono.Length < n + frames) Array.Resize(ref mono, mono.Length * 2);
+                            while (left.Length < n + frames) Array.Resize(ref left, left.Length * 2);
+                            if (channels == 2 && (other == null || other.Length < left.Length)) Array.Resize(ref other, left.Length);
                             var p = (float*)data;
-                            for (int i = 0; i < frames; i++) { float sum = 0; for (int c = 0; c < channels; c++) sum += *p++; mono[n++] = sum / channels; }
+                            if (channels == 2) for (int i = 0; i < frames; i++) { left[n] = *p++; other[n++] = *p++; }
+                            else for (int i = 0; i < frames; i++) { float sum = 0; for (int c = 0; c < channels; c++) sum += *p++; left[n++] = sum / channels; }
                         }
                         finally { buffer.Unlock(); }
                         Marshal.ReleaseComObject(buffer);
@@ -119,8 +122,10 @@ namespace SampCheck
                     }
                     if ((flags & 3) != 0) break;      // error or end of stream
                 }
-                Array.Resize(ref mono, n);
-                return mono;
+                Array.Resize(ref left, n);
+                if (other != null) Array.Resize(ref other, n);
+                right = other;
+                return left;
             }
             catch (DllNotFoundException) { throw new InvalidDataException("Windows is missing its Media Feature Pack, which is needed for this format."); }
             catch (COMException e)

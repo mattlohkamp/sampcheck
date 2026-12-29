@@ -53,7 +53,7 @@ namespace SampCheck
         string lastFile = "", error = "", wantedDevice = "";
         bool loading = true;
         const double PreviewTime = 2;
-        bool useMidi;
+        bool useMidi, replaceC4;
         int shift;                          // semitones added to the notes from MIDI and the computer keyboard
         bool checkDaily; DateTime lastCheck; string newest = "";
         volatile int wanted;                // counts picks, so that a load can tell when it is no longer the latest
@@ -361,6 +361,17 @@ namespace SampCheck
             edit.Click += delegate { tree.Editable = !tree.Editable; };
             menu.Items.Add(edit);
             menu.Items.Add(new ToolStripSeparator());
+            var detect = new ToolStripMenuItem("Use the detected note when the saved root is C4 and sounds wrong") { Checked = replaceC4 };
+            detect.Click += delegate
+            {
+                replaceC4 = !replaceC4;
+                Wave w = engine.Wave;
+                if (w == null) return;
+                engine.AllOff();
+                w.ChooseRoot(replaceC4);
+                ShowInfo(w);
+            };
+            menu.Items.Insert(menu.Items.Count - 1, detect);
             var daily = new ToolStripMenuItem("Check for updates every day") { Checked = checkDaily };
             daily.Click += delegate { checkDaily = !checkDaily; };
             menu.Items.Add(daily);
@@ -409,17 +420,24 @@ namespace SampCheck
             });
         }
 
+        void ShowInfo(Wave w)
+        {
+            var s = new StringBuilder();
+            foreach (KeyValuePair<string, string> k in w.Info) s.AppendLine(k.Key.PadRight(14) + k.Value);
+            info.Text = s.ToString();
+            piano.Root = (int)Math.Round(w.Root);
+            piano.Invalidate();
+        }
+
         void Loaded(Wave w, string problem, bool play)
         {
             waiting = false;
+            if (w != null) w.ChooseRoot(replaceC4);
             engine.Wave = w;
             if (w != null)
             {
                 if (play) engine.Preview(PreviewTime);
-                var s = new StringBuilder();
-                foreach (KeyValuePair<string, string> k in w.Info) s.AppendLine(k.Key.PadRight(14) + k.Value);
-                info.Text = s.ToString();
-                piano.Root = (int)Math.Round(w.Root);
+                ShowInfo(w);
                 error = "";
             }
             else
@@ -567,6 +585,7 @@ namespace SampCheck
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
             tree.Editable = Num(s, "editing", 1, 0, 1) == 1;
+            replaceC4 = Num(s, "replacec4", 0, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
             lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
             s.TryGetValue("newest", out newest);
@@ -595,6 +614,7 @@ namespace SampCheck
             put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octaveBox.SelectedIndex - 5);
             put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("editing", tree.Editable ? 1 : 0);
+            put("replacec4", replaceC4 ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }

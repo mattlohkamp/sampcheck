@@ -9,7 +9,7 @@ namespace SampCheck
     public class Vorbis
     {
         public int Rate, Channels;
-        public float[] Data;                // mixed to mono
+        public float[] Data, Right;         // left and right if there are two channels, otherwise mixed to mono, with no right
         public readonly List<KeyValuePair<string, string>> Comments = new List<KeyValuePair<string, string>>();
 
         static InvalidDataException Bad(string what) { return new InvalidDataException("Damaged Ogg Vorbis file (" + what + ")."); }
@@ -165,7 +165,7 @@ namespace SampCheck
         readonly Mdct[] mdct = new Mdct[2];
         readonly float[][] slopes = new float[2][];
 
-        float[] mono = new float[1 << 16];
+        float[] left = new float[1 << 16], other;
         int length;
         float[][] tail;                     // the second half of the previous block, already windowed
         int tailSize;
@@ -225,8 +225,10 @@ namespace SampCheck
             }
             if (count < 3) throw Bad("headers missing");
             if (end > 0 && end < length) length = (int)end;     // the last block is usually longer than the sound
-            Data = mono;
+            Data = left;
             Array.Resize(ref Data, length);
+            Right = other;
+            if (Right != null) Array.Resize(ref Right, length);
         }
 
         void Packet(byte[] p, int index)
@@ -413,7 +415,8 @@ namespace SampCheck
             // Overlap this block with the tail of the last one, centre to centre.
             int made = tailSize == 0 ? 0 : tailSize / 2 + half / 2, shift = made - half;
             if (length + (long)made > Wave.MaxSamples) throw new InvalidDataException(Wave.TooLong);
-            while (mono.Length < length + made) Array.Resize(ref mono, mono.Length * 2);
+            while (left.Length < length + made) Array.Resize(ref left, left.Length * 2);
+            if (Channels == 2 && (other == null || other.Length < left.Length)) Array.Resize(ref other, left.Length);
             float[] rise = slopes[longBefore ? 1 : 0], fall = slopes[longAfter ? 1 : 0];
             for (int c = 0; c < Channels; c++)
             {
@@ -427,11 +430,13 @@ namespace SampCheck
                     from = (half - fall.Length) / 2;
                     for (int k = 0; k < half; k++) y[half + k] *= k < from ? 1 : k < from + fall.Length ? fall[fall.Length - 1 - k + from] : 0;
                 }
+                float[] into = Channels == 2 && c == 1 ? other : left;
+                int share = Channels == 2 ? 1 : Channels;
                 for (int k = 0; k < made; k++)
                 {
                     float v = k < tailSize ? tail[c][k] : 0;
                     if (k >= shift) v += y[k - shift];
-                    mono[length + k] += v / Channels;
+                    into[length + k] += v / share;
                 }
                 Array.Copy(y, half, tail[c], 0, half);
             }

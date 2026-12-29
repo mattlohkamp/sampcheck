@@ -8,7 +8,8 @@ namespace SampCheck
     /// </summary>
     public static class Pitch
     {
-        const int Longest = 16384, Bins = 1024, OneCycle = 2048, Harmonics = 8;
+        public const int Longest = 16384;
+        const int Bins = 1024, OneCycle = 2048, Harmonics = 8;
         const double Lowest = 20, Highest = 5000;
 
         /// <summary>Returns the pitch in Hz, or 0 if it can't tell. A part that is not marked as a loop has to look like one.</summary>

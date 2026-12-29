@@ -57,27 +57,30 @@ namespace SampCheck
             if (n == 0) throw new InvalidDataException("The file has no samples.");
             if (n > Wave.MaxSamples) throw new InvalidDataException(Wave.TooLong);
             w.Data = new float[n];
+            if (channels == 2) w.Right = new float[n];
             var word = new byte[8];
             for (int s = 0; s < n; s++)
             {
-                double sum = 0;
+                double sum = 0, right = 0;
                 for (int c = 0; c < channels; c++)
                 {
                     int at = dataAt + s * frame + c * bytes;
+                    double value;
                     if (isFloat)
                     {
                         for (int k = 0; k < bytes; k++) word[k] = b[at + bytes - 1 - k];
-                        sum += bits == 32 ? BitConverter.ToSingle(word, 0) : BitConverter.ToDouble(word, 0);
+                        value = bits == 32 ? BitConverter.ToSingle(word, 0) : BitConverter.ToDouble(word, 0);
                     }
                     else
                     {
                         int v = 0;
                         for (int k = 0; k < bytes; k++) v |= b[at + (little ? bytes - 1 - k : k)] << 24 - 8 * k;
-                        sum += v / 2147483648.0;
+                        value = v / 2147483648.0;
                     }
+                    if (channels == 2 && c == 1) right = value; else sum += value;
                 }
-                sum /= channels;
-                w.Data[s] = double.IsNaN(sum) || double.IsInfinity(sum) ? 0f : (float)sum;
+                w.Data[s] = Wave.Clean(channels == 2 ? sum : sum / channels);
+                if (channels == 2) w.Right[s] = Wave.Clean(right);
             }
             w.Describe(b.Length, bits + "-bit " + (isFloat ? "float" : "PCM") + " AIFF", channels);
 

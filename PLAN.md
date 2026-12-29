@@ -6,10 +6,6 @@ See the README for what works today.
 
 ## Next
 
-1. Play stereo files in stereo.
-
-## Then
-
 - Output device picker.
 - Keep high sample rates affordable: 8 notes from a 192 kHz file, two octaves up, took about 60% of the available time.
 - Make the note keys follow their physical position, whatever the keyboard layout.

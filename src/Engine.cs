@@ -52,11 +52,24 @@ namespace SampCheck
         /// <summary>After reaching wrap, the last len samples before it repeat. If len is 0 it ends there. Position counts up without wrapping. Step is how far it moves per output sample.</summary>
         public static double At(float[] d, int wrap, int len, double pos, double step, Join join)
         {
+            double none;
+            return At(d, null, wrap, len, pos, step, join, out none);
+        }
+
+        /// <summary>The same for both sides of a stereo wave at once, which is quicker than one after the other. The second may be null.</summary>
+        public static double At(float[] d, float[] r, int wrap, int len, double pos, double step, Join join, out double right)
+        {
+            right = 0;
             long i = (long)Math.Floor(pos);
-            if (join == Join.Steps) return Get(d, i, wrap, len);
+            if (join == Join.Steps)
+            {
+                if (r != null) right = Get(r, i, wrap, len);
+                return Get(d, i, wrap, len);
+            }
             if (join == Join.Straight)
             {
                 double f = pos - i, a = Get(d, i, wrap, len);
+                if (r != null) { double b = Get(r, i, wrap, len); right = b + (Get(r, i + 1, wrap, len) - b) * f; }
                 return a + (Get(d, i + 1, wrap, len) - a) * f;
             }
             // Windowed sinc. Going up in pitch lowers the cutoff so that overtones do not fold back.
@@ -65,14 +78,20 @@ namespace SampCheck
             if (len == 0) last = Math.Min(last, wrap - 1);
             if (first > last) return 0;
             long at = first < wrap ? first : wrap - len + (first - wrap) % len;
-            double sum = 0;
+            double sum = 0, other = 0;
             for (long k = first; k <= last; k++)
             {
                 double x = Math.Abs(pos - k) * cut * Res;
                 int xi = (int)x;
-                if (xi < Zero * Res) sum += d[at] * (Table[xi] + (Table[xi + 1] - Table[xi]) * (x - xi));
+                if (xi < Zero * Res)
+                {
+                    double weight = Table[xi] + (Table[xi + 1] - Table[xi]) * (x - xi);
+                    sum += d[at] * weight;
+                    if (r != null) other += r[at] * weight;
+                }
                 if (++at == wrap) at = wrap - len;
             }
+            right = other * cut;
             return sum * cut;
         }
 
@@ -214,9 +233,9 @@ namespace SampCheck
                     {
                         if (v.Hold >= 0 && v.Stage > 0 && v.Stage < 3 && (v.Hold -= 1.0 / rate) <= 0) { Release(v, -1); v.Hold = 0; }
                         if (!Advance(v, rate) || (v.Length == 0 && v.Pos > v.Wave.Data.Length + 16)) { alive = false; break; }
-                        float s = (float)(Reader.At(v.Wave.Data, v.Wrap, v.Length, v.Pos, step, join) * v.Level * v.Gain) * volume;
-                        output[i * 2] += s;
-                        output[i * 2 + 1] += s;
+                        double right, left = Reader.At(v.Wave.Data, v.Wave.Right, v.Wrap, v.Length, v.Pos, step, join, out right), gain = v.Level * v.Gain * volume;
+                        output[i * 2] += (float)(left * gain);
+                        output[i * 2 + 1] += (float)((v.Wave.Right == null ? left : right) * gain);
                         v.Pos += step;
                     }
                     if (!alive) voices.RemoveAt(n);

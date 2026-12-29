@@ -5,21 +5,23 @@ using System.Text;
 
 namespace SampCheck
 {
-    /// <summary>A sound file: mono samples for playback, plus everything the file tells us about itself.</summary>
+    /// <summary>A sound file: its samples for playback, plus everything the file tells us about itself.</summary>
     public class Wave
     {
         public string Path;
-        public float[] Data;            // mixed to mono, -1 to 1
+        public float[] Data;            // -1 to 1. The left side of a stereo file. More than two channels are mixed to mono.
+        public float[] Right;           // null unless the file is stereo
         public int Rate;
         public int LoopStart = -1, LoopEnd = -1;   // LoopEnd is inclusive, as in the file
         public double Root = 60;        // MIDI note, with fraction
-        bool rootSaved;
+        string savedRoot = "not stored, using C4";
+        double saved = -1, detected = -1;       // MIDI notes, or -1
         public List<KeyValuePair<string, string>> Info = new List<KeyValuePair<string, string>>();
 
         public bool HasLoop { get { return LoopStart >= 0; } }
         public int LoopLength { get { return LoopEnd - LoopStart + 1; } }
 
-        public const int MaxSamples = 100000000;    // 400 MB in memory, or over half an hour
+        public const int MaxSamples = 100000000;    // 400 MB in memory for each side, or over half an hour
         public const string TooLong = "The file is too long: over 100 million samples.";
 
         public static readonly string[] Types = { ".wav", ".aif", ".aiff", ".aifc", ".flac", ".ogg", ".oga", ".mp3", ".m4a", ".aac", ".wma" };
@@ -53,7 +55,7 @@ namespace SampCheck
             else
             {
                 int channels;
-                w.Data = MediaFile.Decode(path, cancelled, out w.Rate, out channels);
+                w.Data = MediaFile.Decode(path, cancelled, out w.Right, out w.Rate, out channels);
                 w.Describe(b.Length, System.IO.Path.GetExtension(path).TrimStart('.').ToUpperInvariant(), channels);
                 w.NoRoot(); w.NoLoop();
             }
@@ -61,39 +63,58 @@ namespace SampCheck
             return w;
         }
 
-        /// <summary>Works out the note of a short loop, or of a short file that repeats evenly. It becomes the root note if none is saved.</summary>
+        /// <summary>Works out the note of a short loop, or of a short file that repeats evenly.</summary>
         void FindPitch()
         {
-            double hz = Pitch.Detect(Data, HasLoop ? LoopStart : 0, HasLoop ? LoopLength : Data.Length, Rate, HasLoop);
-            if (hz == 0) return;
-            double midi = 69 + 12 * Math.Log(hz / 440, 2);
-            int near = (int)Math.Round(midi);
-            string note = NoteName(near) + " " + ((midi - near) * 100).ToString("+0.0;-0.0;0.0") + " cents";
+            int start = HasLoop ? LoopStart : 0, length = HasLoop ? LoopLength : Data.Length;
+            if (length > Pitch.Longest) return;
+            var part = new float[length];
+            for (int i = 0; i < length; i++) part[i] = Right == null ? Data[start + i] : (Data[start + i] + Right[start + i]) / 2;
+            double hz = Pitch.Detect(part, 0, length, Rate, HasLoop);
+            if (hz > 0) detected = 69 + 12 * Math.Log(hz / 440, 2);
+            ChooseRoot(false);
+        }
+
+        /// <summary>
+        /// Settles which note the file plays at. A detected note stands in when none is saved. If asked, it also replaces a saved C4 that
+        /// it disagrees with: many programs save C4 when nobody has set a root note.
+        /// </summary>
+        public void ChooseRoot(bool replaceC4)
+        {
+            if (detected < 0) return;
+            bool replace = replaceC4 && saved == 60 && Math.Abs(detected - 60) >= 0.5;
+            Root = saved < 0 || replace ? detected : saved;
+            int near = (int)Math.Round(detected);
+            string note = NoteName(near) + " " + ((detected - near) * 100).ToString("+0.0;-0.0;0.0") + " cents";
+            Info.RemoveAll(i => i.Key == "Detected note" || i.Key == "Saved root");
             int at = Info.FindIndex(i => i.Key == "Root note");
-            if (rootSaved) Info.Insert(at + 1, new KeyValuePair<string, string>("Detected note", note));
-            else { Root = midi; Info[at] = new KeyValuePair<string, string>("Root note", note + " (detected)"); }
+            Info[at] = new KeyValuePair<string, string>("Root note", saved < 0 || replace ? note + " (detected)" : savedRoot);
+            if (saved >= 0) Info.Insert(at + 1, replace ? new KeyValuePair<string, string>("Saved root", savedRoot + ", not used") : new KeyValuePair<string, string>("Detected note", note));
         }
 
         /// <summary>Adds the facts that every format has.</summary>
         internal void Describe(long bytes, string format, int channels)
         {
             if (Data.Length == 0) throw new InvalidDataException("The file has no samples.");
+            bool same = Right != null;
+            for (int i = 0; same && i < Data.Length; i++) same = Data[i] == Right[i];
+            if (same) Right = null;     // two identical sides are mono, and cheaper to play that way
             Add("File size", bytes.ToString("N0") + " bytes");
             Add("Format", format);
-            Add("Channels", channels == 1 ? "mono" : channels + " (played as mono)");
+            Add("Channels", channels == 1 ? "mono" : channels == 2 ? (same ? "stereo, both sides the same" : "stereo") : channels + " (played as mono)");
             Add("Sample rate", Rate.ToString("N0") + " Hz");
             Add("Samples", Data.Length.ToString("N0"));
             double sec = (double)Data.Length / Rate;
             Add("Length", sec < 1 ? (sec * 1000).ToString("0.0") + " ms" : sec.ToString("0.00") + " s");
         }
 
-        internal void NoRoot() { Add("Root note", "not stored, using C4"); }
+        internal void NoRoot() { Add("Root note", savedRoot); }
         internal void NoLoop() { Add("Loop", "none"); }
 
         void ReadVorbis(byte[] b, Func<bool> cancelled)
         {
             Vorbis v = Vorbis.Decode(b, cancelled);
-            Data = v.Data; Rate = v.Rate;
+            Data = v.Data; Right = v.Right; Rate = v.Rate;
             Describe(b.Length, "Ogg Vorbis", v.Channels);
             NoRoot();
             // Ogg has no loop points of its own, but game music often keeps them in these tags.
@@ -150,12 +171,14 @@ namespace SampCheck
             int n = dataLen / align;
             if (n == 0) throw new InvalidDataException("The file has no samples.");
             w.Data = new float[n];
+            if (channels == 2) w.Right = new float[n];
             for (int s = 0; s < n; s++)
             {
-                double sum = 0;
-                for (int c = 0; c < channels; c++) sum += Read(b, dataAt + s * align + c * bytes, bits, isFloat);
-                sum /= channels;
-                w.Data[s] = double.IsNaN(sum) || double.IsInfinity(sum) ? 0f : (float)sum;
+                int at = dataAt + s * align;
+                double sum = Read(b, at, bits, isFloat);
+                if (w.Right != null) w.Right[s] = Clean(Read(b, at + bytes, bits, isFloat));
+                else for (int c = 1; c < channels; c++) sum += Read(b, at + c * bytes, bits, isFloat);
+                w.Data[s] = Clean(w.Right != null ? sum : sum / channels);
             }
 
             w.Describe(b.Length, bits + "-bit " + (isFloat ? "float" : "PCM") + " WAV", channels);
@@ -164,6 +187,8 @@ namespace SampCheck
             w.Info.AddRange(tags);
             w.Add("Chunks", string.Join(", ", chunks.ToArray()));
         }
+
+        internal static float Clean(double v) { return double.IsNaN(v) || double.IsInfinity(v) ? 0f : (float)v; }
 
         void ReadSmpl(byte[] b, int at, int len)
         {
@@ -176,9 +201,13 @@ namespace SampCheck
 
         internal void SetRoot(uint note, double cents)
         {
-            if (note > 127) { Add("Root note", "invalid, using C4"); return; }
-            Root = note + cents / 100; rootSaved = true;
-            Add("Root note", NoteName((int)note) + " (MIDI " + note + ")" + (cents == 0 ? "" : " " + cents.ToString("+0.0;-0.0") + " cents"));
+            if (note > 127) savedRoot = "invalid, using C4";
+            else
+            {
+                Root = saved = note + cents / 100;
+                savedRoot = NoteName((int)note) + " (MIDI " + note + ")" + (cents == 0 ? "" : " " + cents.ToString("+0.0;-0.0") + " cents");
+            }
+            Add("Root note", savedRoot);
         }
 
         /// <summary>End is inclusive. A count of 0 means forever, and type is as in a wav file: 0 forward, 1 ping-pong, 2 backward.</summary>

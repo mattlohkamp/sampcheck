@@ -2,7 +2,8 @@ using System; using System.IO; using System.Diagnostics; using SampCheck;
 class T {
   static int fails=0;
   static void Ok(bool c,string s){ Console.WriteLine((c?"ok   ":"FAIL ")+s); if(!c) fails++; }
-  static unsafe float[] Run(Engine e,int frames,int rate){ var o=new float[frames*2]; int i=0; while(i<frames){int n=Math.Min(480,frames-i); fixed(float* p=&o[i*2]) e.Render(p,n,rate); i+=n;} var m=new float[frames]; for(int k=0;k<frames;k++)m[k]=o[k*2]; return m; }
+  static float[] Run(Engine e,int frames,int rate){float[] r;return Run(e,frames,rate,out r);}
+  static unsafe float[] Run(Engine e,int frames,int rate,out float[] right){ var o=new float[frames*2]; int i=0; while(i<frames){int n=Math.Min(480,frames-i); fixed(float* p=&o[i*2]) e.Render(p,n,rate); i+=n;} var m=new float[frames]; right=new float[frames]; for(int k=0;k<frames;k++){m[k]=o[k*2];right[k]=o[k*2+1];} return m; }
   static double Amp(float[] x,int a,int n,double f,int R){double s=0,c=0,W=0;for(int i=0;i<n;i++){double w=.5-.5*Math.Cos(2*Math.PI*i/n);W+=w;s+=x[a+i]*w*Math.Sin(2*Math.PI*f*i/R);c+=x[a+i]*w*Math.Cos(2*Math.PI*f*i/R);}return 2*Math.Sqrt(s*s+c*c)/W;}
   static double Db(double v){return 20*Math.Log10(Math.Max(v,1e-9));}
   static int Main(string[] a){
@@ -11,8 +12,10 @@ class T {
     foreach(int bits in new[]{8,16,24,32,-32,-64}) foreach(int ch in new[]{1,2}){
       int n=100; string f=Path.Combine(d,"format"+bits+"-"+ch+".wav"); Func<int,double> tone=i=>.8*Math.Sin(i/5.0);
       Sounds.Write(f,48000,ch,Math.Abs(bits),bits<0,Sounds.Fill(n*ch,i=>tone(i/ch)*(ch==1?1:i%2==0?1:.5)),-1,-1);
-      var w=Wave.Load(f); double worst=0; for(int i=0;i<w.Data.Length;i++) worst=Math.Max(worst,Math.Abs(w.Data[i]-tone(i)*(ch==1?1:.75)));
-      Ok(w.Data.Length==n&&w.Rate==48000&&!w.HasLoop&&worst<(bits==8?.02:.0001),Math.Abs(bits)+"-bit "+(bits<0?"float":"PCM")+", "+ch+" channel(s)");}
+      var w=Wave.Load(f); double worst=0; for(int i=0;i<w.Data.Length;i++) {worst=Math.Max(worst,Math.Abs(w.Data[i]-tone(i)));if(ch==2)worst=Math.Max(worst,Math.Abs(w.Right[i]-.5*tone(i)));}
+      Ok(w.Data.Length==n&&w.Rate==48000&&!w.HasLoop&&(w.Right!=null)==(ch==2)&&worst<(bits==8?.02:.0001),Math.Abs(bits)+"-bit "+(bits<0?"float":"PCM")+", "+ch+" channel(s)");}
+    string sf=Path.Combine(d,"sides.wav");Sounds.Write(sf,48000,2,16,false,Sounds.Fill(200,i=>.5*Math.Sin(i/2)),-1,-1);var sw=Wave.Load(sf);Ok(sw.Right==null&&Math.Abs(sw.Data[3]-.5*Math.Sin(3))<1e-4,"two identical sides count as mono");
+    Sounds.Write(sf,48000,3,16,false,Sounds.Fill(300,i=>.3*(i%3)),-1,-1);sw=Wave.Load(sf);Ok(sw.Right==null&&Math.Abs(sw.Data[50]-.3)<1e-4,"three channels are mixed to mono");
     var l=Wave.Load(Path.Combine(d,"attack-loop.wav")); Ok(l.LoopStart==Sounds.LoopStart&&l.LoopEnd==Sounds.LoopEnd&&l.Root==60,"loop points and root note");
     }
     if(part=="tone"){
@@ -46,7 +49,7 @@ class T {
     }
     if(part=="formats"){
     // tone.flac is what SoX made of tone.ogg
-    var og=Wave.Load(Path.Combine(d,"tone.ogg"));var fl=Wave.Load(Path.Combine(d,"tone.flac"));double off=0;for(int i=0;i<Math.Min(og.Data.Length,fl.Data.Length);i++)off=Math.Max(off,Math.Abs(og.Data[i]-fl.Data[i]));
+    var og=Wave.Load(Path.Combine(d,"tone.ogg"));var fl=Wave.Load(Path.Combine(d,"tone.flac"));double off=0;for(int i=0;i<Math.Min(og.Data.Length,fl.Data.Length);i++)off=Math.Max(off,Math.Max(Math.Abs(og.Data[i]-fl.Data[i]),og.Right==null||fl.Right==null?(og.Right==fl.Right?0:1):Math.Abs(og.Right[i]-fl.Right[i])));
     Ok(og.Data.Length==17640&&fl.Data.Length==17640&&og.Rate==44100&&off<4e-5,"Ogg and FLAC agree with SoX, worst difference "+off.ToString("0.000000"));
     Ok(og.LoopStart==1000&&og.LoopEnd==8999,"Ogg loop tags");
     var ai=Wave.Load(Path.Combine(d,"loop.aiff"));off=0;for(int i=0;i<ai.Data.Length;i++)off=Math.Max(off,Math.Abs(ai.Data[i]-.8*Math.Sin(i/9.0)));
@@ -78,6 +81,9 @@ class T {
     string pf=Path.Combine(d,"four.wav");Func<Wave,string,string> inf=(x,key)=>{foreach(var kv in x.Info)if(kv.Key==key)return kv.Value;return "";};
     Sounds.Write(pf,44100,1,16,false,Sounds.Fill(401,i=>.5*Math.Sin(2*Math.PI*4*i/401)),-1,-1);var pw=Wave.Load(pf);Ok(Math.Abs(pw.Root-69)<.01&&inf(pw,"Root note")=="A4 -0.4 cents (detected)","used as the root note if none is saved: "+inf(pw,"Root note"));
     Sounds.Write(pf,44100,1,16,false,Sounds.Fill(401,i=>.5*Math.Sin(2*Math.PI*4*i/401)),0,400);pw=Wave.Load(pf);Ok(pw.Root==60&&inf(pw,"Root note")=="C4 (MIDI 60)"&&inf(pw,"Detected note")=="A4 -0.4 cents","but a saved root note wins");
+    pw.ChooseRoot(true);Ok(Math.Abs(pw.Root-69)<.01&&inf(pw,"Root note")=="A4 -0.4 cents (detected)"&&inf(pw,"Saved root")=="C4 (MIDI 60), not used"&&inf(pw,"Detected note")=="","unless asked to replace a wrong C4");
+    pw.ChooseRoot(false);Ok(pw.Root==60&&inf(pw,"Root note")=="C4 (MIDI 60)"&&inf(pw,"Detected note")=="A4 -0.4 cents"&&inf(pw,"Saved root")=="","and back again");
+    pw=Wave.Load(Path.Combine(d,"sine-128.wav"));pw.ChooseRoot(true);Ok(pw.Root==60&&inf(pw,"Root note")=="C4 (MIDI 60)","a right C4 is left alone");
     }
     if(part=="updates"){
     foreach(var v in new[]{"1.0.1 1.0.0 y","1.10.0 1.9.0 y","1.0.0 1.0.0-dev.7 y","1.0.0 1.0.0 n","1.0.0 1.1.0-dev.2 n","0.9.0 1.0.0 n","junk 1.0.0 n"," 1.0.0 n","1.1.0-beta 1.0.0 n"}){var q=v.Split(' ');Ok(Updates.IsNewer(q[0],q[1])==(q[2]=="y"),"'"+q[0]+"' over "+q[1]+": "+q[2]);}
@@ -100,9 +106,17 @@ class T {
     var ramp=new Wave{Rate=R,Data=new float[]{0,1,2,3}};int st,ln;ramp.LoopRange(LoopMode.Whole,out st,out ln);Ok(st==0&&ln==4&&Reader.At(ramp.Data,4,4,9,1,Join.Steps)==1&&Reader.At(ramp.Data,4,4,7.5,1,Join.Straight)==1.5,"and joins its end to its start");
     en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));en.Preview(.1);Run(en,(int)(R*.35),R);Ok(en.VoiceCount==1,"previewed whole");Run(en,R/2,R);Ok(en.VoiceCount==0,"at least once, then lets go");
     }
+    if(part=="stereo"){
+    // a different note on each side
+    string f=Path.Combine(d,"stereo.wav");Sounds.Write(f,48000,2,16,false,Sounds.Fill(9600,i=>.5*Math.Sin(2*Math.PI*(i%2==0?400:1000)*(i/2)/48000.0)),0,4799);
+    foreach(Join join in new[]{Join.Smooth,Join.Straight,Join.Steps}){en=new Engine();en.Env.S=1;en.Volume=1;en.Join=join;en.Wave=Wave.Load(f);en.NoteOn(60,1);float[] rt;y=Run(en,R,R,out rt);
+      Ok(Math.Abs(Amp(y,8000,24000,400,R)-.5)<.01&&Math.Abs(Amp(rt,8000,24000,1000,R)-.5)<.01&&Db(Amp(y,8000,24000,1000,R))<-60&&Db(Amp(rt,8000,24000,400,R))<-60,join+": left and right stay apart, through the loop");}
+    var st=Wave.Load(f);bool agree=true;foreach(Join join in new[]{Join.Smooth,Join.Straight,Join.Steps})for(double q=0;q<9000;q+=333.3){double rr,ll=Reader.At(st.Data,st.Right,4800,4800,q,1.7,join,out rr);agree&=ll==Reader.At(st.Data,4800,4800,q,1.7,join)&&rr==Reader.At(st.Right,4800,4800,q,1.7,join);}Ok(agree,"both at once is the same as one by one");
+    en=new Engine();en.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));en.NoteOn(60,1);float[] same;y=Run(en,R/4,R,out same);agree=true;for(int i=0;i<y.Length;i++)agree&=y[i]==same[i];Ok(agree,"mono plays the same on both sides");
+    }
     if(part=="speed"){
-    // speed
-    foreach(int note in new[]{60,96}){en=new Engine();en.Env.S=1;en.Wave=Wave.Load(Path.Combine(d,"pulse50-128.wav"));for(int i=0;i<16;i++)en.NoteOn(note-i,1);Run(en,4800,R);var t=Stopwatch.StartNew();Run(en,R,R);Console.WriteLine("  16 voices from {0}: {1:0}% of one core",Wave.NoteName(note),t.ElapsedMilliseconds/10.0);}
+    foreach(string sp in new[]{"pulse50-128.wav","fast.wav"}){if(sp=="fast.wav"){Sounds.Write(Path.Combine(d,sp),33488,2,8,false,Sounds.Fill(256,i=>(i/2<64?1:-1)*(i%2==0?1:.5)),0,127);Console.WriteLine("  core time in stereo:");}
+    foreach(int note in new[]{60,96}){en=new Engine();en.Env.S=1;en.Wave=Wave.Load(Path.Combine(d,sp));for(int i=0;i<16;i++)en.NoteOn(note-i,1);Run(en,4800,R);var t=Stopwatch.StartNew();Run(en,R,R);Console.WriteLine("  16 voices from {0}: {1:0}% of one core",Wave.NoteName(note),t.ElapsedMilliseconds/10.0);}}
     }
     return fails;
   }}
