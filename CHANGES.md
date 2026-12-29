@@ -17,3 +17,4 @@ This will be 0.1.0, the first release.
 - Three ways of joining samples: smooth curve, straight lines and hard steps.
 - Esc stops all sound.
 - Files load in the background, so big ones don't hold up browsing.
+- An installer, and a standalone zip. The standalone version keeps its settings beside the exe.

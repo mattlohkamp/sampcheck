@@ -14,12 +14,11 @@ See the README for what works today.
 
 - Test on Windows without the Media Feature Pack (N editions), which FLAC, MP3, M4A, AAC and WMA depend on.
 - Test with a real MIDI keyboard, high-DPI screens and other PCs.
-- Move settings to the user's AppData folder when the app's own folder is read-only.
+- Give the app its own icon.
 - Output device picker.
 - Check that the name isn't already taken.
 - Add a screenshot to the README.
 - Ship only simple waveforms as demo sounds.
-- Build and test each release automatically, then attach the exe as a zip.
 - Say in the README that Windows may warn about an unsigned download.
 
 ## Later
@@ -44,3 +43,4 @@ See the README for what works today.
 - Windows decodes FLAC, MP3, M4A, AAC and WMA. WAV, AIFF and Ogg Vorbis have their own readers in `src`.
 - A picked loop plays at its root note for 2 seconds after its attack. Anything without a loop plays to its end.
 - `tests/run.sh`, from Git Bash, runs the tests.
+- Every release has an Inno Setup installer and a standalone zip. GitHub Actions builds and tests both on each push. Pushing a tag such as `v0.1.0` drafts a release with them attached.

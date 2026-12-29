@@ -1,0 +1,33 @@
+# Installs, runs and uninstalls SampCheck, and tries the standalone zip. Meant for GitHub's build machines, as it changes the PC it runs on.
+$ErrorActionPreference = 'Stop'
+$dist = Join-Path (Split-Path $PSScriptRoot) 'dist'
+$app = "$env:LOCALAPPDATA\Programs\SampCheck"
+$roaming = "$env:APPDATA\SampCheck\settings.txt"
+$menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SampCheck.lnk"
+
+function Assert-That($condition, $what) { if (-not $condition) { throw "FAILED: $what" }; "ok   $what" }
+function Invoke-App($exe) {
+    $p = Start-Process $exe -PassThru
+    for ($i = 0; $i -lt 60 -and -not $p.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh() }
+    Assert-That ($p.MainWindowTitle -eq 'SampCheck') "$exe opens"
+    Start-Sleep 1
+    [void]$p.CloseMainWindow()
+    Assert-That $p.WaitForExit(10000) 'and closes'
+}
+
+$zip = Join-Path ([IO.Path]::GetTempPath()) 'SampCheck standalone'
+Expand-Archive (Get-Item "$dist\*-standalone.zip") $zip -Force
+Invoke-App "$zip\SampCheck.exe"
+Assert-That (Test-Path "$zip\settings.txt") 'standalone settings are beside the exe'
+Assert-That (-not (Test-Path $roaming)) 'and not in AppData'
+
+$p = Start-Process (Get-Item "$dist\*-setup.exe") '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER' -PassThru -Wait
+Assert-That ($p.ExitCode -eq 0) 'installer succeeds'
+Assert-That ((Test-Path "$app\SampCheck.exe") -and (Test-Path $menu)) 'app and Start menu entry are there'
+Invoke-App "$app\SampCheck.exe"
+Assert-That (Test-Path $roaming) 'installed settings are in AppData'
+Assert-That (-not (Test-Path "$app\settings.txt")) 'and not beside the exe'
+
+Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+for ($i = 0; $i -lt 40 -and (Test-Path "$app\SampCheck.exe"); $i++) { Start-Sleep -Milliseconds 250 }
+Assert-That (-not (Test-Path "$app\SampCheck.exe") -and -not (Test-Path $menu)) 'uninstaller removes both'

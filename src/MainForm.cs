@@ -29,7 +29,7 @@ namespace SampCheck
         readonly Dictionary<Keys, int> held = new Dictionary<Keys, int>();
         readonly List<Slider> sliders = new List<Slider>();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 30 };
-        readonly string settingsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt");
+        readonly string settingsPath = SettingsPath();
 
         readonly TextBox pathBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
         readonly FolderTree tree = new FolderTree();
@@ -440,6 +440,22 @@ namespace SampCheck
             return true;
         }
 
+        /// <summary>Beside the exe for the standalone version. In the user's AppData if it was installed, or its own folder is read-only.</summary>
+        static string SettingsPath()
+        {
+            string home = AppDomain.CurrentDomain.BaseDirectory;
+            if (!File.Exists(Path.Combine(home, "unins000.exe")))
+                try
+                {
+                    string probe = Path.Combine(home, Path.GetRandomFileName());
+                    using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+                    return Path.Combine(home, "settings.txt");
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SampCheck", "settings.txt");
+        }
+
         Dictionary<string, string> ReadSettings()
         {
             var s = new Dictionary<string, string>();
@@ -482,7 +498,7 @@ namespace SampCheck
             put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octave);
             put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("preview", previewCheck.Checked ? 1 : 0);
-            try { File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 }

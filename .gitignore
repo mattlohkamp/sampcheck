@@ -3,3 +3,6 @@
 
 # Written by the app when it closes
 /settings.txt
+
+# Written by installer/package.ps1
+/dist/

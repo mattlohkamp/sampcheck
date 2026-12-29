@@ -1,0 +1,50 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test
+        shell: bash
+        run: tests/run.sh
+      - name: Get Inno Setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Package
+        shell: powershell
+        run: installer\package.ps1 -Tag "$(if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME })"
+      - name: Test the packages
+        shell: powershell
+        run: installer\test.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SampCheck
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SampCheck
+          path: dist
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "SampCheck ${GITHUB_REF_NAME#v}" --notes "See CHANGES.md for what's new." --draft

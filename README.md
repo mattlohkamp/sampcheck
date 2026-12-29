@@ -4,7 +4,7 @@ Got a folder full of samples and no idea which ones are any good? Point SampChec
 
 It's especially handy for looped samples. Loops play as loops, at the right pitch, with an envelope you can shape to hear how a sound might work as an instrument.
 
-It's a single tiny Windows program. Nothing to install, nothing else to download.
+It's one tiny Windows program, and it doesn't need anything else to run. Install it, or just keep the exe wherever you like.
 
 ## What you get
 
@@ -26,7 +26,12 @@ It opens WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
 
 ## Getting it
 
-The first release is on its way. Until then you can build it yourself on any 64-bit Windows 10 or 11 PC: download this repo and double-click `build.cmd`. You don't need any developer tools.
+The first release is on its way, in two flavours:
+
+- **Installer:** adds SampCheck to your Start menu. No admin rights needed.
+- **Standalone:** a zip with just the exe. Unzip it anywhere, even a USB stick, and it keeps its settings beside it.
+
+Until then you can build it yourself on any 64-bit Windows 10 or 11 PC: download this repo and double-click `build.cmd`. You don't need any developer tools.
 
 SampCheck is still young. Stereo files play in mono for now, and effects are planned. [CHANGES.md](CHANGES.md) has what's new and [PLAN.md](PLAN.md) has what's coming. Found a problem or have an idea? [Open an issue](https://github.com/mattlohkamp/sampcheck/issues).
 
