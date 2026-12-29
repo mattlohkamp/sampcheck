@@ -19,6 +19,9 @@ function Invoke-App($exe) {
 
 $zip = Join-Path ([IO.Path]::GetTempPath()) 'SampCheck standalone'
 Expand-Archive (Get-Item "$dist\*-standalone.zip") $zip -Force
+$named = (Get-Item "$dist\*-standalone.zip").Name -replace '^SampCheck-(.+)-standalone\.zip$', '$1'
+$inside = (Get-Item "$zip\SampCheck.exe").VersionInfo.ProductVersion
+Assert-That ($inside -eq $named) "version is $named, in the file name and in the exe"
 Invoke-App "$zip\SampCheck.exe"
 Assert-That (Test-Path "$zip\settings.txt") 'standalone settings are beside the exe'
 Assert-That (-not (Test-Path $roaming)) 'and not in AppData'

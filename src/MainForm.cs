@@ -294,11 +294,21 @@ namespace SampCheck
             if (error == "") tree.Focus();
         }
 
+        /// <summary>Such as 0.1.0, or 0.1.0-dev.7 for a build on the way to it. One made with build.cmd alone has no number.</summary>
+        static string FullVersion()
+        {
+            var a = typeof(MainForm).Assembly;
+            var full = (System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(a, typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+            return full != null ? full.InformationalVersion : a.GetName().Version.ToString(3) + "-dev";
+        }
+
         void ShowOptions(Control button)
         {
             string exe = Application.ExecutablePath;
             bool on = ExplorerMenu.IsOn(Registry.ClassesRoot, exe);
             var menu = new ContextMenuStrip();
+            menu.Items.Add(new ToolStripMenuItem("SampCheck " + FullVersion()) { Enabled = false });
+            menu.Items.Add(new ToolStripSeparator());
             var item = new ToolStripMenuItem("Add \"SampCheck Here\" to Explorer's right-click menu") { Checked = on };
             item.Click += delegate
             {

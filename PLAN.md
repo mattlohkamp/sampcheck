@@ -38,7 +38,7 @@ See the README for what works today.
 - MIT license.
 - Windows only for now.
 - One tiny exe with no dependencies, built with the compiler that ships with Windows.
-- Versions follow semver, set in `src/MainForm.cs` and `src/app.manifest`. Every user-visible change gets a line in CHANGES.md.
+- Versions follow semver. The number in the source is the next release, and builds on the way to it are numbered `0.1.0-dev.7` and so on. After a release, raise it: the middle number for new features, the last for fixes only. It is set in `src/MainForm.cs` and `src/app.manifest`. Every user-visible change gets a line in CHANGES.md.
 - Windows decodes FLAC, MP3, M4A, AAC and WMA. WAV, AIFF and Ogg Vorbis have their own readers in `src`.
 - A picked loop plays at its root note for 2 seconds after its attack. Anything without a loop plays to its end.
 - `tests/run.sh`, from Git Bash, runs the tests.

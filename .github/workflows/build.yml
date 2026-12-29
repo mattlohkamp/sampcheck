@@ -23,13 +23,17 @@ jobs:
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Package
         shell: powershell
-        run: installer\package.ps1 -Tag "$(if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME })"
+        run: installer\package.ps1 -Build ${{ github.run_number }} -Tag "$(if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME })"
       - name: Test the packages
         shell: powershell
         run: installer\test.ps1
+      - name: Name the download
+        id: name
+        shell: pwsh
+        run: '"full=$((Get-Item dist/*-setup.exe).BaseName -replace "-setup$")" >> $env:GITHUB_OUTPUT'
       - uses: actions/upload-artifact@v7
         with:
-          name: SampCheck
+          name: ${{ steps.name.outputs.full }}
           path: dist/*
           if-no-files-found: error
 
@@ -42,8 +46,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: SampCheck
           path: dist
+          merge-multiple: true
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
