@@ -1,0 +1,19 @@
+# Changes
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+This will be 0.1.0, the first release.
+
+### Added
+
+- Browse folders and play samples by MIDI, computer keyboard or on-screen piano.
+- Samples play as you pick them. Loops are held for two seconds. "Play when picked" turns this off.
+- WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
+- Loop points and root notes from WAV and AIFF files, and loop tags from OGG files.
+- Attack, decay, sustain and release envelope, with straight or curved fades.
+- Waveform view and file details.
+- Three ways of joining samples: smooth curve, straight lines and hard steps.
+- Esc stops all sound.
+- Files load in the background, so big ones don't hold up browsing.

@@ -1,57 +1,33 @@
 # SampCheck
 
-Rapidly audition looped samples in a directory tree, using a MIDI or computer keyboard.
+Got a folder full of samples and no idea which ones are any good? Point SampCheck at it, arrow through the files, and hear each one as you go. Find one you like and you can play it straight away from your MIDI keyboard, or just your computer keyboard.
 
-SampCheck is one small Windows exe (about 50 KB) with no installer and no dependencies. It is at an early stage: it works, but there is no release yet, so for now you build it yourself.
+It's especially handy for looped samples. Loops play as loops, at the right pitch, with an envelope you can shape to hear how a sound might work as an instrument.
 
-## What it does
+It's a single tiny Windows program. Nothing to install, nothing else to download.
 
-- **Browse:** a folder tree that shows wav files. You can also type or paste a path.
-- **Play:** by MIDI input, computer keyboard or the on-screen piano, with up to 32 notes at once.
-- **Loop:** follows the loop points and root note stored in the file, or ignores the loop if you prefer.
-- **Shape:** an attack, decay, sustain and release envelope, set by dragging the graph, moving sliders or typing. Fades can be straight or curved.
-- **Look:** the waveform, whole or loop only, plus the file's format, length, loop, pitch and tags.
-- **Compare:** three ways of joining samples: a smooth curve, straight lines or hard steps.
-- **MIDI options:** channel filter, transpose, velocity on or off, and sustain pedal.
+## What you get
 
-Sound goes to the default Windows output, and follows it if it changes.
+- **Quick browsing.** Pick a file and it plays. Pick another and it moves on.
+- **Play it like an instrument.** Use a MIDI keyboard, your computer keyboard or the on-screen piano, with chords and sustain pedal.
+- **Loops that loop.** SampCheck uses the loop points and root note saved in your samples.
+- **An envelope you can drag around.** Set attack, decay, sustain and release, and hear the difference as you play.
+- **A good look at the sound.** See the waveform and loop, plus the length, pitch, format and tags.
+- **Smooth or crunchy.** Choose how tiny low-rate samples are played, from clean to gritty and stepped.
 
-## Build
-
-You need 64-bit Windows 10 or 11. Nothing has to be installed, because the build uses the C# compiler that ships with Windows.
-
-    build.cmd
-
-This writes `SampCheck.exe` beside it. You can pass it a wav file or folder to open.
+It opens WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
 
 ## Keys
 
-| Keys | Action |
-| --- | --- |
-| `Z` to `/` | Lower row of notes, starting at C3 |
-| `Q` to `P` | Upper row of notes, starting at C4 |
-| `S` `D` `G`... and `2` `3` `5`... | Black keys |
-| `-` and `=` | Octave down and up |
-| Arrow keys | Move through the folder tree |
+- **Up and down arrows:** browse
+- **Z row and Q row:** play notes, laid out like a piano, with black keys on the row above
+- **- and =:** octave down and up
+- **Esc:** stop all sound
 
-## Current limits
+## Getting it
 
-- Reads wav files only: PCM from 8 to 32 bits, and 32 or 64-bit float. Files over 200 MB are refused.
-- Stereo files are mixed to mono.
-- Only the first loop in a file is used, and it always plays forward.
-- The note keys assume a US keyboard layout.
-- There are no effects yet.
-- Settings are saved in `settings.txt` beside the exe, so they are lost if that folder is read-only.
-- It has not been confirmed with a hardware MIDI keyboard, on high-DPI screens or on other PCs.
+The first release is on its way. Until then you can build it yourself on any 64-bit Windows 10 or 11 PC: download this repo and double-click `build.cmd`. You don't need any developer tools.
 
-## Tests
+SampCheck is still young. Stereo files play in mono for now, and effects are planned. [CHANGES.md](CHANGES.md) has what's new and [PLAN.md](PLAN.md) has what's coming. Found a problem or have an idea? [Open an issue](https://github.com/mattlohkamp/sampcheck/issues).
 
-From Git Bash:
-
-    tests/run.sh
-
-The tests are silent and generate their own sounds. See [PLAN.md](PLAN.md) for what may come next.
-
-## License
-
-[MIT](LICENSE)
+Free and open source under the [MIT license](LICENSE).
