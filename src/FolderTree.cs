@@ -16,6 +16,15 @@ namespace SampCheck
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
 
         public event Action<string> FilePicked;
+        public IMessageFilter Keys;
+
+        // While a mouse button is down, Windows handles this list's messages itself, past the form's key filter. So offer it the keys again here.
+        // Typed letters are always dropped: they are notes, and the list would jump to the next name starting with that letter.
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x102 || ((m.Msg == 0x100 || m.Msg == 0x101) && Keys != null && Keys.PreFilterMessage(ref m))) return;
+            base.WndProc(ref m);
+        }
 
         public FolderTree()
         {

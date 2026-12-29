@@ -248,6 +248,7 @@ namespace SampCheck
         void Wire()
         {
             tree.FilePicked += LoadFile;
+            tree.Keys = this;
             tree.AfterSelect += delegate { var p = tree.SelectedNode.Tag as string; if (p != null) pathBox.Text = p; };
             pathBox.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Go(pathBox.Text); } };
             pathBox.Enter += delegate { BeginInvoke((Action)pathBox.SelectAll); };
@@ -477,7 +478,9 @@ namespace SampCheck
             if (key == Keys.OemMinus || key == Keys.Oemplus) { SetOctave(octave + (key == Keys.Oemplus ? 1 : -1)); return true; }
             int i = Array.IndexOf(Lower, key), j = Array.IndexOf(Upper, key);
             if (i < 0 && j < 0) return false;
-            if (!held.ContainsKey(key))
+            // A key still down from before the last file change stays silent until it is pressed again.
+            bool repeat = ((long)m.LParam & 0x40000000) != 0;
+            if (!repeat && !held.ContainsKey(key))
             {
                 note = (i >= 0 ? 48 + i : 60 + j) + 12 * octave;
                 held[key] = note;
