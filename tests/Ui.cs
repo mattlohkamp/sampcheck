@@ -29,4 +29,22 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   Ok(FileActions.Data((string)file.Tag).GetFileDropList()[0]==(string)file.Tag,"dragging offers the file");
   if(Environment.GetEnvironmentVariable("CI")!=null){ FileActions.Recycle(IntPtr.Zero,Path.Combine(dir,"Kick.wav")); Ok(!File.Exists(Path.Combine(dir,"Kick.wav")),"delete"); }
   } finally { Directory.Delete(dir,true); }
-  return f; } }
+  // the update dialog, with a pretend GitHub and installer
+  Func<string,string,Updates> rel=(ver,setup)=>new Updates{Version=ver,Setup=setup};
+  Action<Action<UpdateDialog>,Action<UpdateDialog>> show=(set,use)=>{ using(var u=new UpdateDialog{Current="1.1.0",Installed=true,StartPosition=FormStartPosition.Manual,Location=new Point(-3000,-3000)}){ u.OpenPage=()=>{throw new Exception("unexpected page");}; u.Install=x=>{throw new Exception("unexpected install");}; set(u); u.Show(); use(u);} };
+  Updates seen=null; int asked=0;
+  show(u=>{u.Latest=()=>rel("1.1.0","x");u.Checked+=r=>seen=r;},u=>{Ok(Wait(u,"up to date")&&Has(u,"1.1.0")&&!B(u,"yes").Visible&&seen!=null,"says when it is up to date"); B(u,"no").PerformClick(); Ok(!u.Visible,"and closes");});
+  show(u=>u.Latest=()=>null,u=>Ok(Wait(u,"up to date"),"no releases counts as up to date"));
+  show(u=>u.Latest=()=>{if(asked++==0)throw new Exception("No internet");return rel("1.1.0","x");},u=>{Ok(Wait(u,"No internet"),"says why it can't check"); B(u,"yes").PerformClick(); Ok(Wait(u,"up to date"),"and can try again");});
+  bool page=false; show(u=>{u.Installed=false;u.Latest=()=>rel("1.2.0","x");u.OpenPage=()=>page=true;},u=>{Ok(Wait(u,"1.2.0 is available")&&B(u,"yes").Text=="Open download page","standalone offers the page"); B(u,"yes").PerformClick(); Ok(page&&!u.Visible,"and opens it");});
+  var go=new System.Threading.ManualResetEvent(false); string ran=null;
+  show(u=>{u.Latest=()=>rel("1.2.0","x");u.Download=(r,pr)=>{pr(40);go.WaitOne(5000);return "setup of "+r.Version;};u.Install=x=>{ran=x;return 2;};},u=>{Ok(Wait(u,"1.2.0 is available")&&B(u,"yes").Text=="Update now"&&ran==null,"installed offers to update, and waits to be told"); B(u,"yes").PerformClick(); Ok(Wait(u,"Downloading")&&B(u,"no").Text=="Cancel","shows the download"); go.Set(); Ok(Wait(u,"wasn't installed")&&ran=="setup of 1.2.0","runs the installer, and says if it was cancelled");});
+  var stopped=new System.Threading.ManualResetEvent(false); ran=null; var hold=new System.Threading.ManualResetEvent(false);
+  show(u=>{u.Latest=()=>rel("1.2.0","x");u.Download=(r,pr)=>{hold.WaitOne(5000);try{pr(50);}catch(OperationCanceledException){stopped.Set();throw;}return "x";};u.Install=x=>{ran=x;return 0;};},u=>{Wait(u,"available"); B(u,"yes").PerformClick(); B(u,"no").PerformClick(); hold.Set(); bool s1=stopped.WaitOne(5000); Pump(100); Ok(s1&&ran==null,"cancelling stops the download and installs nothing");});
+  show(u=>{u.Latest=()=>rel("1.2.0","x");u.Download=(r,pr)=>{throw new Exception("cut short");};},u=>{Wait(u,"available"); B(u,"yes").PerformClick(); Ok(Wait(u,"cut short"),"says why a download failed");});
+  return f; }
+ static void Pump(int ms){var t=System.Diagnostics.Stopwatch.StartNew();while(t.ElapsedMilliseconds<ms){Application.DoEvents();System.Threading.Thread.Sleep(2);}}
+ static Control G(UpdateDialog u,string n){return (Control)typeof(UpdateDialog).GetField(n,BindingFlags.Instance|BindingFlags.NonPublic).GetValue(u);}
+ static Button B(UpdateDialog u,string n){return (Button)G(u,n);}
+ static bool Has(UpdateDialog u,string s){return (G(u,"heading").Text+"|"+G(u,"detail").Text).Contains(s);}
+ static bool Wait(UpdateDialog u,string s){var t=System.Diagnostics.Stopwatch.StartNew();while(!Has(u,s)&&t.ElapsedMilliseconds<5000)Pump(5);return Has(u,s);} }

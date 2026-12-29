@@ -1,6 +1,6 @@
 #!/bin/bash
 # Silent tests for SampCheck. Run from Git Bash: tests/run.sh
-# Test.cs covers the file readers, engine and MIDI handling. Ui.cs covers dragging, the piano and the folder list.
+# Test.cs covers the file readers, engine and MIDI handling. Ui.cs covers dragging, the piano, the folder list and the update dialog.
 # Sounds.cs writes most of the test sounds to a temporary folder. The rest are in sounds.
 export MSYS_NO_PATHCONV=1
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -9,7 +9,7 @@ src="$(cygpath -w "$here/../src")"; tests="$(cygpath -w "$here")"; bin="$(cygpat
 csc="$(cygpath "$WINDIR")/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 readers=("$src\\Wave.cs" "$src\\Marks.cs" "$src\\Aiff.cs" "$src\\Vorbis.cs" "$src\\MediaFile.cs")
 "$csc" /nologo /unsafe /optimize+ /platform:x64 "/out:$bin\\test.exe" "$tests\\Test.cs" "$tests\\Sounds.cs" "${readers[@]}" "$src\\Engine.cs" "$src\\Midi.cs" "$src\\ExplorerMenu.cs" "$src\\Updates.cs" "$src\\Audio.cs" || exit 1
-"$csc" /nologo /unsafe /platform:x64 "/out:$bin\\ui.exe" "$tests\\Ui.cs" "${readers[@]}" "$src\\Engine.cs" "$src\\Controls.cs" "$src\\FolderTree.cs" "$src\\FileActions.cs" || exit 1
+"$csc" /nologo /unsafe /platform:x64 "/out:$bin\\ui.exe" "$tests\\Ui.cs" "${readers[@]}" "$src\\Engine.cs" "$src\\Controls.cs" "$src\\FolderTree.cs" "$src\\FileActions.cs" "$src\\Updates.cs" "$src\\UpdateDialog.cs" || exit 1
 "$out/test.exe" "$bin" make || exit 1
 cp "$here"/sounds/* "$out/"
 parts="files formats tone env midi preview explorer updates fuzz fuzzaiff fuzzogg"

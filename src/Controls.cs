@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace SampCheck
@@ -11,6 +12,16 @@ namespace SampCheck
         public static readonly Color Back = Color.FromArgb(30, 30, 32), Panel = Color.FromArgb(22, 22, 24), Field = Color.FromArgb(44, 44, 48),
             Text = Color.FromArgb(225, 225, 225), Dim = Color.FromArgb(150, 150, 155), Grid = Color.FromArgb(52, 52, 56),
             Wave = Color.FromArgb(110, 200, 255), Env = Color.FromArgb(255, 180, 90), Loop = Color.FromArgb(120, 220, 140);
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
+        public static void DarkTitle(Form f) { int dark = 1; DwmSetWindowAttribute(f.Handle, 20, ref dark, 4); }
+
+        public static Button Button(string text)
+        {
+            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left, Margin = new Padding(4, 1, 0, 1), TabStop = false };
+            b.FlatAppearance.BorderColor = Grid;
+            return b;
+        }
     }
 
     public class Canvas : Control

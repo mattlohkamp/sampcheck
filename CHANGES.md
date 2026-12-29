@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - Unreleased
+
+### Changed
+
+- "Check for updates" opens a dialog that shows the answer, the download and anything that goes wrong. It used to appear at the foot of the window.
+- When the daily check finds a new version, the link is at the top, next to Options.
+
 ## [1.0.0] - 2026-12-28
 
 The first release.

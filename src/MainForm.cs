@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -11,7 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SampCheck")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace SampCheck
 {
@@ -20,7 +19,6 @@ namespace SampCheck
         [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(IntPtr none);
         [DllImport("user32.dll")] static extern IntPtr LoadImage(IntPtr module, IntPtr id, int type, int width, int height, int flags);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int message, IntPtr w, IntPtr l);
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
 
         // Computer keyboard, as in a tracker: Z is C3 and Q is C4. The rows overlap.
         static readonly Keys[] Lower = { Keys.Z, Keys.S, Keys.X, Keys.D, Keys.C, Keys.V, Keys.G, Keys.B, Keys.H, Keys.N, Keys.J, Keys.M, Keys.Oemcomma, Keys.L, Keys.OemPeriod, Keys.OemSemicolon, Keys.OemQuestion };
@@ -44,7 +42,7 @@ namespace SampCheck
         readonly TextBox info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, TabStop = false };
         readonly Label title = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        readonly LinkLabel updateLink = new LinkLabel { AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, LinkColor = Theme.Env, ActiveLinkColor = Color.White, Margin = new Padding(3, 0, 16, 0) };
+        readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, LinkColor = Theme.Env, ActiveLinkColor = Color.White, Margin = new Padding(12, 0, 6, 0) };
         readonly Label octaveLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
         readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file");
@@ -105,7 +103,7 @@ namespace SampCheck
             if (start == null && saved.TryGetValue("path", out last)) start = last;
             Shown += delegate { quiet = open == null; if (!string.IsNullOrEmpty(start)) Go(start); quiet = false; tree.Focus();
                 ShowUpdate();
-                if (checkDaily && Math.Abs((DateTime.UtcNow - lastCheck).TotalHours) >= 24) CheckForUpdates(false);
+                if (checkDaily && Math.Abs((DateTime.UtcNow - lastCheck).TotalHours) >= 24) CheckForUpdates();
             };
         }
 
@@ -123,8 +121,7 @@ namespace SampCheck
         static Label Text_(string text) { return new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 3, 0) }; }
         static Button Push(string text, EventHandler click)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left, Margin = new Padding(4, 1, 0, 1), TabStop = false };
-            b.FlatAppearance.BorderColor = Theme.Grid;
+            Button b = Theme.Button(text);
             b.Click += click;
             return b;
         }
@@ -150,7 +147,7 @@ namespace SampCheck
             top.Controls.Add(Text_("Folder"), 0, 0);
             pathBox.Anchor = AnchorStyles.Left | AnchorStyles.Right; pathBox.Dock = DockStyle.None;
             top.Controls.Add(pathBox, 1, 0);
-            top.Controls.Add(Row_(Push("Go", delegate { Go(pathBox.Text); }), Push("Browse...", delegate { Browse(); }), Push("Options", (o, e) => ShowOptions((Control)o))), 2, 0);
+            top.Controls.Add(Row_(Push("Go", delegate { Go(pathBox.Text); }), Push("Browse...", delegate { Browse(); }), updateLink, Push("Options", (o, e) => ShowOptions((Control)o))), 2, 0);
 
             var header = Table(2, 1);
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -200,7 +197,7 @@ namespace SampCheck
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bottom.Controls.Add(status, 0, 0);
-            bottom.Controls.Add(Row_(updateLink, octaveLabel, Push("Octave -", delegate { SetOctave(octave - 1); }), Push("Octave +", delegate { SetOctave(octave + 1); })), 1, 0);
+            bottom.Controls.Add(Row_(octaveLabel, Push("Octave -", delegate { SetOctave(octave - 1); }), Push("Octave +", delegate { SetOctave(octave + 1); })), 1, 0);
 
             var main = Table(1, 3);
             main.Padding = new Padding(8, 6, 8, 4);
@@ -255,7 +252,7 @@ namespace SampCheck
         {
             tree.FilePicked += LoadFile;
             tree.Keys = this;
-            updateLink.LinkClicked += delegate { Update_(); };
+            updateLink.LinkClicked += delegate { ShowUpdateDialog(); };
             tree.Failed += message => error = message;
             tree.Renamed += (from, to) =>
             {
@@ -290,8 +287,7 @@ namespace SampCheck
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            int dark = 1;
-            DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+            Theme.DarkTitle(this);
         }
 
         // The exe's own icon (32512 is the number the compiler gives it), at the exact sizes Windows wants for the title bar and taskbar.
@@ -312,70 +308,27 @@ namespace SampCheck
             if (error == "") tree.Focus();
         }
 
-        /// <summary>Looks for a newer release in the background. Unless the user asked, it says nothing when there is none or it can't tell.</summary>
-        void CheckForUpdates(bool asked)
+        /// <summary>The daily look for a newer release. It only ever shows a link, and says nothing if it can't tell.</summary>
+        void CheckForUpdates()
         {
-            if (asked) error = "Checking for updates...";
             ThreadPool.QueueUserWorkItem(delegate
             {
-                Updates u = null; string problem = null;
+                Updates u;
                 try { u = Updates.Latest(); }
-                catch (Exception e) { problem = e.Message.Trim(); }
-                Later(() =>
-                {
-                    if (problem == null) { lastCheck = DateTime.UtcNow; newest = u == null ? "" : u.Version; ShowUpdate(); }
-                    if (asked) error = problem != null ? "Can't check for updates: " + problem : updateLink.Visible ? "" : "SampCheck is up to date";
-                });
+                catch (Exception) { return; }
+                try { BeginInvoke((Action)(() => Checked(u))); }
+                catch (InvalidOperationException) { }       // the window has closed
             });
         }
 
-        void ShowUpdate()
-        {
-            updateLink.Visible = Updates.IsNewer(newest, Updates.Current);
-            updateLink.Text = (Updates.Installed ? "Update to version " : "Get version ") + newest;
-        }
+        void Checked(Updates u) { lastCheck = DateTime.UtcNow; newest = u == null ? "" : u.Version; ShowUpdate(); }
 
-        void Update_()
-        {
-            if (!Updates.Installed) { OpenPage(); return; }
-            updateLink.Enabled = false;
-            updateLink.Text = "Downloading...";
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string setup = null, problem = null;
-                try
-                {
-                    Updates u = Updates.Latest();
-                    if (u != null && u.Setup != null && Updates.IsNewer(u.Version, Updates.Current))
-                    {
-                        int shown = 0;
-                        setup = u.Download(percent => { if (percent >= shown + 5) { shown = percent; Later(() => updateLink.Text = "Downloading... " + percent + "%"); } });
-                    }
-                }
-                catch (Exception e) { problem = e.Message.Trim(); }
-                Later(() =>
-                {
-                    updateLink.Enabled = true;
-                    ShowUpdate();
-                    if (problem != null) { error = "Can't update: " + problem; return; }
-                    if (setup == null) { OpenPage(); return; }
-                    try { Process.Start(setup, Updates.SetupArguments()); error = "Installing the update. SampCheck will close and open again."; }
-                    catch (Exception e) { error = "Can't update: " + e.Message.Trim(); }
-                });
-            });
-        }
+        void ShowUpdate() { updateLink.Visible = Updates.IsNewer(newest, Updates.Current); }
 
-        void OpenPage()
+        void ShowUpdateDialog()
         {
-            try { Process.Start(Updates.Page); }
-            catch (Exception e) { error = "Can't open the download page: " + e.Message.Trim(); }
-        }
-
-        /// <summary>Runs something on the window's own thread, if it is still open.</summary>
-        void Later(Action action)
-        {
-            try { BeginInvoke(action); }
-            catch (InvalidOperationException) { }
+            using (var d = new UpdateDialog()) { d.Checked += Checked; d.ShowDialog(this); }
+            tree.Focus();
         }
 
         void ShowOptions(Control button)
@@ -400,7 +353,7 @@ namespace SampCheck
             var daily = new ToolStripMenuItem("Check for updates every day") { Checked = checkDaily };
             daily.Click += delegate { checkDaily = !checkDaily; };
             menu.Items.Add(daily);
-            menu.Items.Add(new ToolStripMenuItem("Check for updates now", null, delegate { CheckForUpdates(true); }));
+            menu.Items.Add(new ToolStripMenuItem("Check for updates...", null, delegate { ShowUpdateDialog(); }));
             menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(button, 0, button.Height);
         }
