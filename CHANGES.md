@@ -12,6 +12,7 @@ This will be 0.1.0, the first release.
 - Samples play as you pick them. Loops are held for two seconds. "Play when picked" turns this off.
 - WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
 - Loop points and root notes from WAV and AIFF files, and loop tags from OGG files.
+- Loop the section saved in the file, the whole file, or nothing.
 - Attack, decay, sustain and release envelope, with straight or curved fades.
 - Waveform view and file details.
 - Three ways of joining samples: smooth curve, straight lines and hard steps.

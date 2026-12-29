@@ -45,9 +45,9 @@ namespace SampCheck
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Label octaveLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
-        readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only");
+        readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file");
         readonly ComboBox deviceBox = Combo(165), channelBox = Combo(70);
-        readonly CheckBox loopCheck = Check("Use loop"), curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked");
+        readonly CheckBox curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked");
         readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
         readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
         int octave;
@@ -179,7 +179,7 @@ namespace SampCheck
             for (int i = 1; i <= 16; i++) channelBox.Items.Add(i.ToString());
             right.Controls.Add(header, 0, 0);
             right.Controls.Add(waveRow, 0, 1);
-            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopCheck, previewCheck, Text_("Volume"), volume), 0, 2);
+            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, previewCheck, Text_("Volume"), volume), 0, 2);
             right.Controls.Add(envView, 0, 3);
             right.Controls.Add(env, 0, 4);
             right.Controls.Add(Row(Text_("MIDI in"), deviceBox, Push("Refresh", delegate { RefreshDevices(); }), Text_("Channel"), channelBox, Text_("Transpose"), transposeBox, velocityCheck), 0, 5);
@@ -255,7 +255,10 @@ namespace SampCheck
             envView.Edited += delegate { ShowEnvelope(); };
             EventHandler apply = delegate { Apply(); };
             joinBox.SelectedIndexChanged += apply; viewBox.SelectedIndexChanged += apply; channelBox.SelectedIndexChanged += apply;
-            loopCheck.CheckedChanged += apply; curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
+            loopBox.SelectedIndexChanged += apply;
+            // Back to the list, so that the arrow keys go on browsing.
+            foreach (ComboBox c in new[] { joinBox, viewBox, loopBox }) c.DropDownClosed += delegate { tree.Focus(); };
+            curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
             transposeBox.ValueChanged += apply; volume.ValueChanged += apply;
             deviceBox.SelectedIndexChanged += delegate { if (!loading) OpenDevice(); };
             timer.Tick += delegate
@@ -388,13 +391,13 @@ namespace SampCheck
             ShowWave();
         }
 
-        void ShowWave() { waveView.Show(engine.Wave, engine.Join, viewBox.SelectedIndex == 1); }
+        void ShowWave() { waveView.Show(engine.Wave, engine.Join, viewBox.SelectedIndex == 1, engine.Loop); }
 
         void Apply()
         {
             if (loading) return;
             engine.Join = (Join)joinBox.SelectedIndex;
-            engine.UseLoop = loopCheck.Checked;
+            engine.Loop = (LoopMode)loopBox.SelectedIndex;
             engine.Env.Curved = curveCheck.Checked;
             engine.Volume = (float)Math.Pow(volume.Value / 100.0, 2);
             int channel = channelBox.SelectedIndex, transpose = (int)transposeBox.Value;
@@ -521,7 +524,7 @@ namespace SampCheck
             transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
             volume.Value = (int)Num(s, "volume", 60, 0, 100);
             octave = (int)Num(s, "octave", 0, -3, 4);
-            loopCheck.Checked = Num(s, "loop", 1, 0, 1) == 1;
+            loopBox.SelectedIndex = (int)Num(s, "loop", 1, 0, 2);
             previewCheck.Checked = Num(s, "preview", 1, 0, 1) == 1;
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
@@ -544,7 +547,7 @@ namespace SampCheck
             Action<string, object> put = (k, v) => lines.Add(k + "=" + Convert.ToString(v, CultureInfo.InvariantCulture));
             put("path", File.Exists(lastFile) ? lastFile : pathBox.Text);
             put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
-            put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopCheck.Checked ? 1 : 0);
+            put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopBox.SelectedIndex);
             put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octave);
             put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("preview", previewCheck.Checked ? 1 : 0);

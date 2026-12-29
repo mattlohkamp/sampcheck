@@ -24,6 +24,13 @@ namespace SampCheck
         static readonly string[] Types = { ".wav", ".aif", ".aiff", ".aifc", ".flac", ".ogg", ".oga", ".mp3", ".m4a", ".aac", ".wma" };
         public static bool IsSound(string path) { return Array.IndexOf(Types, System.IO.Path.GetExtension(path).ToLowerInvariant()) >= 0; }
 
+        /// <summary>The part to repeat: where it starts, and its length, or 0 if nothing repeats.</summary>
+        public void LoopRange(LoopMode mode, out int start, out int length)
+        {
+            start = mode == LoopMode.Section && HasLoop ? LoopStart : 0;
+            length = mode == LoopMode.Whole ? Data.Length : mode == LoopMode.Section && HasLoop ? LoopLength : 0;
+        }
+
         void Add(string name, string value) { Info.Add(new KeyValuePair<string, string>(name, value)); }
 
         static readonly string[] Names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };

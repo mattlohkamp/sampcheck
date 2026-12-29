@@ -34,8 +34,8 @@ class T {
     }
     if(part=="midi"){
     // one-shot ends, midi, pedal
-    en=new Engine();en.Env.S=1;en.UseLoop=false;en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/2,R);Ok(en.VoiceCount==0,"loop off: plays once and stops");en.NoteOff(60);
-    en.UseLoop=true;var m=new MidiIn(en);m.Channel=2;m.Handle(0x643C90);Ok(!en.IsDown(60),"midi channel filter");m.Handle(0x643C91);Ok(en.IsDown(60),"midi note on");m.Handle(0x7F40B1);m.Handle(0x003C91);Run(en,R/2,R);Ok(en.VoiceCount==1,"pedal holds");m.Handle(0x0040B1);Run(en,R/2,R);Ok(en.VoiceCount==0,"pedal release");
+    en=new Engine();en.Env.S=1;en.Loop=LoopMode.Off;en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/2,R);Ok(en.VoiceCount==0,"loop off: plays once and stops");en.NoteOff(60);
+    en.Loop=LoopMode.Section;var m=new MidiIn(en);m.Channel=2;m.Handle(0x643C90);Ok(!en.IsDown(60),"midi channel filter");m.Handle(0x643C91);Ok(en.IsDown(60),"midi note on");m.Handle(0x7F40B1);m.Handle(0x003C91);Run(en,R/2,R);Ok(en.VoiceCount==1,"pedal holds");m.Handle(0x0040B1);Run(en,R/2,R);Ok(en.VoiceCount==0,"pedal release");
     }
     if(part.StartsWith("fuzz")){
     // bad files, damaged in their headers, and for Ogg half the time in the sound instead
@@ -69,6 +69,9 @@ class T {
     en.Preview(2);en.NoteOff(60);Run(en,(int)(R*2.45),R);Ok(en.VoiceCount==1,"a loop is held after its attack, whatever keys do");Run(en,R/4,R);Ok(en.VoiceCount==0,"then lets go");
     en.Preview(2);Run(en,R/10,R);en.NoteOn(64,1);Run(en,R*3,R);Ok(en.VoiceCount==1&&en.IsDown(64),"a played note takes over");en.AllOff();Run(en,R/10,R);Ok(en.VoiceCount==0,"stop everything");
     en.Env.A=0;en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));en.Preview(.1);Run(en,(int)(R*.3),R);Ok(en.VoiceCount==1,"without a loop it plays on");Run(en,R/5,R);Ok(en.VoiceCount==0,"to its end");
+    en.Loop=LoopMode.Whole;en.NoteOn(60,1);Run(en,R*2,R);Ok(en.VoiceCount==1,"a whole file can loop");en.AllOff();Run(en,R/10,R);
+    var ramp=new Wave{Rate=R,Data=new float[]{0,1,2,3}};int st,ln;ramp.LoopRange(LoopMode.Whole,out st,out ln);Ok(st==0&&ln==4&&Reader.At(ramp.Data,4,4,9,1,Join.Steps)==1&&Reader.At(ramp.Data,4,4,7.5,1,Join.Straight)==1.5,"and joins its end to its start");
+    en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));en.Preview(.1);Run(en,(int)(R*.35),R);Ok(en.VoiceCount==1,"previewed whole");Run(en,R/2,R);Ok(en.VoiceCount==0,"at least once, then lets go");
     }
     if(part=="speed"){
     // speed

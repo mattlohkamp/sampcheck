@@ -28,10 +28,10 @@ namespace SampCheck
     /// <summary>Draws the wave the way the chosen playback mode would join its samples.</summary>
     public class WaveView : Canvas
     {
-        Wave wave; Join join; bool loopOnly;
+        Wave wave; Join join; bool loopOnly; LoopMode mode;
         public string Message = "Pick a sound file on the left";
 
-        public void Show(Wave w, Join j, bool loop) { wave = w; join = j; loopOnly = loop; Invalidate(); }
+        public void Show(Wave w, Join j, bool loop, LoopMode m) { wave = w; mode = m; join = j; loopOnly = loop; Invalidate(); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -42,12 +42,15 @@ namespace SampCheck
                 TextRenderer.DrawText(g, Message, Font, ClientRectangle, Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
                 return;
             }
-            bool loopView = loopOnly && wave.HasLoop;
-            int start = loopView ? wave.LoopStart : 0, count = loopView ? wave.LoopLength : wave.Data.Length;
+            // With looping off, a stored loop is still shown.
+            int loopStart, loopLength;
+            wave.LoopRange(mode == LoopMode.Whole ? mode : LoopMode.Section, out loopStart, out loopLength);
+            bool loopView = loopOnly && loopLength > 0;
+            int start = loopView ? loopStart : 0, count = loopView ? loopLength : wave.Data.Length;
             double per = (double)count / Math.Max(1, width);
             // Show a loop as it sounds once it is going round, not its first pass.
-            bool cyclic = wave.HasLoop && start == wave.LoopStart && start + count == wave.LoopEnd + 1;
-            double offset = cyclic ? wave.LoopLength * Math.Ceiling(32.0 / wave.LoopLength) : 0;
+            bool cyclic = loopLength > 0 && start == loopStart && count == loopLength;
+            double offset = cyclic ? loopLength * Math.Ceiling(32.0 / loopLength) : 0;
 
             var lo = new double[width]; var hi = new double[width];
             double top = 1;
@@ -60,7 +63,7 @@ namespace SampCheck
                     for (int i = a; i < b; i++) { double v = wave.Data[i]; if (v < lo[x]) lo[x] = v; if (v > hi[x]) hi[x] = v; }
                     if (a >= b) lo[x] = hi[x] = 0;
                 }
-                else lo[x] = hi[x] = Reader.At(wave, cyclic, start + x * per + offset, 1, join);
+                else lo[x] = hi[x] = Reader.At(wave.Data, start + count, cyclic ? count : 0, start + x * per + offset, 1, join);
                 top = Math.Max(top, Math.Max(Math.Abs(lo[x]), Math.Abs(hi[x])));
             }
 
@@ -72,9 +75,9 @@ namespace SampCheck
                 g.DrawLine(grid, 0, mid - scale, width, mid - scale);
                 g.DrawLine(grid, 0, mid + scale, width, mid + scale);
             }
-            if (wave.HasLoop && !loopView)
+            if (loopLength > 0 && !loopView)
             {
-                float a = (float)((wave.LoopStart - start) / per), b = (float)((wave.LoopEnd + 1 - start) / per);
+                float a = (float)((loopStart - start) / per), b = (float)((loopStart + loopLength - start) / per);
                 using (var fill = new SolidBrush(Color.FromArgb(28, Theme.Loop))) g.FillRectangle(fill, a, 0, Math.Max(1, b - a), height);
                 using (var pen = new Pen(Theme.Loop, Px)) { g.DrawLine(pen, a, 0, a, height); g.DrawLine(pen, b - Px, 0, b - Px, height); }
             }
