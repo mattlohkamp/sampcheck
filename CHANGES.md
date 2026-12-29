@@ -2,9 +2,9 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - Unreleased
 
-This will be 0.1.0, the first release.
+The first release.
 
 ### Added
 
@@ -18,8 +18,13 @@ This will be 0.1.0, the first release.
 - Three ways of joining samples: smooth curve, straight lines and hard steps.
 - Esc stops all sound.
 - Files load in the background, so big ones don't hold up browsing.
-- An installer, and a standalone zip. The standalone version keeps its settings beside the exe.
+- An installer, for everyone on the PC or just you, that can update a copy you already have.
+- A standalone zip, which keeps its settings beside the exe.
 - Optional "SampCheck Here" in Explorer's right-click menu for folders and drives.
 - The version is shown under Options.
 - An icon: a sample with a hit and a loop, under an envelope.
 - Marks in the file list for files that store a root note or a loop.
+
+### Known limits
+
+- Stereo files play in mono for now.

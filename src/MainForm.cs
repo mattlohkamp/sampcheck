@@ -10,7 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SampCheck")]
-[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
 
 namespace SampCheck
 {
@@ -298,7 +298,7 @@ namespace SampCheck
             if (error == "") tree.Focus();
         }
 
-        /// <summary>Such as 0.1.0, or 0.1.0-dev.7 for a build on the way to it. One made with build.cmd alone has no number.</summary>
+        /// <summary>Such as 1.0.0, or 1.0.0-dev.7 for a build on the way to it. One made with build.cmd alone has no number.</summary>
         static string FullVersion()
         {
             var a = typeof(MainForm).Assembly;

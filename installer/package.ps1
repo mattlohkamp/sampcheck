@@ -1,6 +1,6 @@
 # Builds SampCheck, then writes the standalone zip and the installer to dist.
 # The installer needs Inno Setup 6. Without it, only the zip is made.
-# A tag makes a release, such as 0.1.0. Anything else is a build on the way to it, such as 0.1.0-dev.7.
+# A tag makes a release, such as 1.0.0. Anything else is a build on the way to it, such as 1.0.0-dev.7.
 param([string]$Tag, [int]$Build)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -11,6 +11,16 @@ if (-not $found) { throw 'No version in src\MainForm.cs' }
 $version = $found.Matches[0].Groups[1].Value
 if (-not (Select-String -Path "$root\src\app.manifest" -SimpleMatch "version=`"$version.0`" name=`"SampCheck`"" -Quiet)) { throw 'The version in src\app.manifest differs from src\MainForm.cs' }
 if ($Tag -and $Tag -ne "v$version") { throw "Tag $Tag does not match version $version" }
+
+# A release needs its date in CHANGES.md. Its section becomes the release notes.
+if ($Tag) {
+    $changes = [IO.File]::ReadAllText("$root\CHANGES.md") -replace "`r", ''
+    $section = [regex]::Match($changes, "(?ms)^## \[$([regex]::Escape($version))\] - \d{4}-\d\d-\d\d\n+(.*?)(?=^## \[|\z)")
+    if (-not $section.Success) { throw "CHANGES.md has no dated section for $version" }
+    $warning = "`n`n---`n`nThe downloads aren't signed, so Windows may warn that the publisher is unknown. Choose **More info**, then **Run anyway**.`n"
+    New-Item -ItemType Directory -Force $dist | Out-Null
+    [IO.File]::WriteAllText("$dist\notes.md", $section.Groups[1].Value.Trim() + $warning)
+}
 
 $full = if ($Tag) { $version } elseif ($Build) { "$version-dev.$Build" } else { "$version-dev" }
 
