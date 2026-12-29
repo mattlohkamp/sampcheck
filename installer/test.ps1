@@ -8,8 +8,9 @@ $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SampCheck.lnk"
 function Assert-That($condition, $what) { if (-not $condition) { throw "FAILED: $what" }; "ok   $what" }
 function Invoke-App($exe) {
     $p = Start-Process $exe -PassThru
-    for ($i = 0; $i -lt 60 -and -not $p.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh() }
-    Assert-That ($p.MainWindowTitle -eq 'SampCheck') "$exe opens"
+    for ($i = 0; $i -lt 60 -and -not $p.HasExited -and -not $p.MainWindowTitle; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh() }
+    $state = if ($p.HasExited) { "exited with code $($p.ExitCode)" } else { "window title '$($p.MainWindowTitle)'" }
+    Assert-That ($p.MainWindowTitle -eq 'SampCheck') "$exe opens ($state)"
     Start-Sleep 1
     [void]$p.CloseMainWindow()
     Assert-That $p.WaitForExit(10000) 'and closes'
