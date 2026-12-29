@@ -1,40 +1,20 @@
 # SampCheck
 
-Got a folder full of samples and no idea which ones are any good? Point SampCheck at it, arrow through the files, and hear each one as you go. Find one you like and you can play it straight away from your MIDI keyboard, or just your computer keyboard.
+Soooo let me guess, you've been hoarding sample files and you have no idea which ones are any good? It happens to the best of us.
 
-It's especially handy for looped samples. Loops play as loops, at the right pitch, with an envelope you can shape to hear how a sound might work as an instrument.
+Just open your hoard in SampCheck, click through the files, configure your ADSR envelope, noodle around on the keyboard (or a MIDI device if you'd prefer) and hear what all these miscellaneous .wav files sound like, without the overhead of launching your whole DAW.
 
-It's one tiny Windows program, and it doesn't need anything else to run. Install it, or just keep the exe wherever you like.
+![A folder tree of samples, with marks on the files that have a root note or a loop](docs/files.png)
 
-## What you get
+- SampCheck uses the loop points and root note saved in your samples (or loops the whole file)
 
-- **Quick browsing.** Pick a file and it plays. Pick another and it moves on.
-- **Play it like an instrument.** Use a MIDI keyboard, your computer keyboard or the on-screen piano, with chords and sustain pedal.
-- **Loops that loop.** SampCheck uses the loop points and root note saved in your samples, or loops the whole file if you'd rather.
-- **See what's set up.** In the file list, an orange note marks files with a saved root note, and a green ring marks files with a loop.
-- **An envelope you can drag around.** Set attack, decay, sustain and release, and hear the difference as you play.
-- **Right there in Explorer.** Turn on "SampCheck Here" and you can right-click any folder to start listening. It's in the installer, and under Options in the app.
-- **A good look at the sound.** See the waveform and loop, plus the length, pitch, format and tags.
-- **Smooth or crunchy.** Choose how tiny low-rate samples are played, from clean to gritty and stepped.
+  ![A waveform with its loop highlighted, next to the file's details](docs/waveform.png)
 
-It opens WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
+- You can click and drag a standard ADSR envelope or tweak the values manually.
 
-## Keys
+  ![An ADSR envelope with draggable points, and sliders below it](docs/envelope.png)
 
-- **Up and down arrows:** browse
-- **Z row and Q row:** play notes, laid out like a piano, with black keys on the row above
-- **- and =:** octave down and up
-- **Esc:** stop all sound
-
-## Getting it
-
-The first release is on its way, in two flavours:
-
-- **Installer:** adds SampCheck to your Start menu. Choose where it goes, and whether it's for everyone or just you (which needs no admin rights).
-- **Standalone:** a zip with just the exe. Unzip it anywhere, even a USB stick, and it keeps its settings beside it.
-
-Until then you can build it yourself on any 64-bit Windows 10 or 11 PC: download this repo and double-click `build.cmd`. You don't need any developer tools.
-
-SampCheck is still young. Stereo files play in mono for now, and effects are planned. [CHANGES.md](CHANGES.md) has what's new and [PLAN.md](PLAN.md) has what's coming. Found a problem or have an idea? [Open an issue](https://github.com/mattlohkamp/sampcheck/issues).
-
-Free and open source under the [MIT license](LICENSE).
+- Right-click any folder in Windows and pick "SampCheck Here" to start listening.
+- Available as a normal install, or a portable version.
+- Supports WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
+- Choose how tiny low-rate samples are played/interpolated (nice smooth sines or crunchy/gritty hard lines)
