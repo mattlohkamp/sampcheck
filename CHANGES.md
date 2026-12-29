@@ -9,11 +9,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Short loops and single-cycle files with no saved root note play in tune: their pitch is detected, and marked "(detected)" in the details. A saved root note always wins.
 - The details show the detected note beside a saved one, in place of the old "Loop pitch" and "Nearest note", which were wrong for loops of more than one cycle.
 
+- "Collapse all" in the file list's right-click menu.
+- "Allow file editing" under Options. Turn it off and nothing in the list can be renamed, deleted or pasted by accident. Copying and dragging out still work.
+
 ### Changed
 
+- "Browse" opens the full Explorer window, where you can pick a sound file or a whole folder.
 - "Check for updates" opens a dialog that shows the answer, the download and anything that goes wrong. It used to appear at the foot of the window.
 - When the daily check finds a new version, the link is at the top, next to Options.
-- The octave for the computer keyboard is a box in the MIDI row, from -5 to +5. It used to be two buttons at the bottom.
+- MIDI has its own on/off checkbox, in place of "(none)" in the device list.
+- The octave is a box in the MIDI row, from -5 to +5. It used to be two buttons at the bottom.
+- Transpose and octave both work for MIDI and for the computer keyboard. Transpose used to be only for MIDI, and octave only for the keyboard.
 
 ## [1.0.0] - 2026-12-28
 

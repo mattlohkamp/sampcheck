@@ -26,6 +26,10 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   t.Reload(folder); Ok(folder.Nodes.Count==4&&t.SelectedNode!=null&&t.SelectedNode.Text=="Kick.wav"&&picks==1,"refresh keeps the selection and plays nothing");
   FileActions.Put(IntPtr.Zero,new[]{Path.Combine(dir,"b.wav")},sub,true); Ok(File.Exists(Path.Combine(sub,"b.wav"))&&!File.Exists(Path.Combine(dir,"b.wav")),"cut and paste moves");
   foreach(TreeNode n in folder.Nodes) if(n.Text=="sub"){ n.Expand(); t.Rename(n,"drums"); Ok(Directory.Exists(Path.Combine(dir,"drums"))&&n.IsExpanded&&n.Nodes.Count==2&&((string)n.Nodes[0].Tag).Contains("drums"),"renaming a folder updates what is in it"); break; }
+  t.Editable=false; string before=string.Join("|",Directory.GetFileSystemEntries(dir,"*",SearchOption.AllDirectories)); t.SelectedNode=file;
+  foreach(var kd in new[]{Keys.F2,Keys.Delete,Keys.Control|Keys.V}) typeof(FolderTree).GetMethod("OnKeyDown",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(t,new object[]{new KeyEventArgs(kd)});
+  Ok(!t.Renaming&&before==string.Join("|",Directory.GetFileSystemEntries(dir,"*",SearchOption.AllDirectories)),"with editing off, F2, Del and Ctrl+V do nothing"); t.Editable=true;
+  int was=picks; t.CloseFolders(); bool shut=true; foreach(TreeNode n in t.Nodes) shut&=!n.IsExpanded; Ok(shut&&picks==was,"collapse all closes every folder and plays nothing");
   Ok(FileActions.Data((string)file.Tag).GetFileDropList()[0]==(string)file.Tag,"dragging offers the file");
   if(Environment.GetEnvironmentVariable("CI")!=null){ FileActions.Recycle(IntPtr.Zero,Path.Combine(dir,"Kick.wav")); Ok(!File.Exists(Path.Combine(dir,"Kick.wav")),"delete"); }
   } finally { Directory.Delete(dir,true); }

@@ -69,6 +69,7 @@ namespace SampCheck
             midiInReset(handle);
             midiInClose(handle);
             handle = IntPtr.Zero;
+            Last = "";
             engine.AllOff();
         }
 

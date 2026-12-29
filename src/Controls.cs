@@ -10,7 +10,7 @@ namespace SampCheck
     public static class Theme
     {
         public static readonly Color Back = Color.FromArgb(30, 30, 32), Panel = Color.FromArgb(22, 22, 24), Field = Color.FromArgb(44, 44, 48),
-            Text = Color.FromArgb(225, 225, 225), Dim = Color.FromArgb(150, 150, 155), Grid = Color.FromArgb(52, 52, 56),
+            Text = Color.FromArgb(225, 225, 225), Dim = Color.FromArgb(150, 150, 155), Off = Color.FromArgb(105, 105, 110), Grid = Color.FromArgb(52, 52, 56),
             Wave = Color.FromArgb(110, 200, 255), Env = Color.FromArgb(255, 180, 90), Loop = Color.FromArgb(120, 220, 140);
 
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
@@ -21,6 +21,20 @@ namespace SampCheck
             var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left, Margin = new Padding(4, 1, 0, 1), TabStop = false };
             b.FlatAppearance.BorderColor = Grid;
             return b;
+        }
+    }
+
+    /// <summary>A checkbox whose text can still be read on a dark background when it is switched off.</summary>
+    public class DarkCheck : CheckBox
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (Enabled) return;
+            int left = CheckBoxRenderer.GetGlyphSize(e.Graphics, System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedDisabled).Width + 1;
+            var area = new Rectangle(left, 0, Width - left, Height);
+            using (var back = new SolidBrush(BackColor)) e.Graphics.FillRectangle(back, area);
+            TextRenderer.DrawText(e.Graphics, Text, Font, area, Theme.Off, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
         }
     }
 

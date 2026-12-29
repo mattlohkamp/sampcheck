@@ -21,6 +21,7 @@ namespace SampCheck
         public event Action<string, string> Renamed;        // old path, new path
         public IMessageFilter Keys;
         public bool Renaming { get; private set; }
+        public bool Editable = true;        // whether files can be renamed, deleted or pasted here
         bool quiet;         // while the list is being rebuilt, selecting a file does not play it
 
         // While a mouse button is down, Windows handles this list's messages itself, past the form's key filter. So offer it the keys again here.
@@ -163,6 +164,21 @@ namespace SampCheck
             if (e.Button == MouseButtons.Right) ShowMenu(e.Node, e.Location);
         }
 
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Right && GetNodeAt(e.Location) == null) ShowMenu(null, e.Location);
+        }
+
+        /// <summary>Closes every folder. What is playing goes on.</summary>
+        public void CloseFolders()
+        {
+            quiet = true;
+            BeginUpdate();
+            try { CollapseAll(); if (Nodes.Count > 0) TopNode = Nodes[0]; }
+            finally { EndUpdate(); quiet = false; }
+        }
+
         // The full path, or null for a line that only says something, such as "(no sound files)".
         static string PathOf(TreeNode n) { return n == null ? null : n.Tag as string; }
         // Drives can be opened and pasted into, but not dragged, renamed or deleted.
@@ -200,22 +216,26 @@ namespace SampCheck
         void ShowMenu(TreeNode n, Point at)
         {
             string path = PathOf(n);
-            if (path == null) return;
-            bool file = Wave.IsSound(path) && File.Exists(path), item = IsItem(n);
+            bool file = path != null && Wave.IsSound(path) && File.Exists(path), item = IsItem(n);
             var menu = new ContextMenuStrip();
             Action<string, string, bool, Action> add = (text, keys, on, action) =>
                 menu.Items.Add(new ToolStripMenuItem(text, null, delegate { action(); }) { ShortcutKeyDisplayString = keys, Enabled = on });
-            if (file) { add("Play", "", true, () => { if (SelectedNode == n) Pick(n); else SelectedNode = n; }); menu.Items.Add(new ToolStripSeparator()); }
-            add("Copy", "Ctrl+C", item, () => CopyNode(n));
-            add("Copy as path", "", true, () => Try(() => Clipboard.SetText("\"" + path + "\"")));
-            add("Paste", "Ctrl+V", FileActions.CanPaste(), () => PasteAt(n));
-            menu.Items.Add(new ToolStripSeparator());
-            add("Rename", "F2", item, () => StartRename(n));
-            add("Delete", "Del", item, () => DeleteNode(n));
-            menu.Items.Add(new ToolStripSeparator());
-            add("Show in Explorer", "", true, () => Try(() => FileActions.ShowInExplorer(path)));
-            add("Refresh", "F5", true, () => Reload(FolderOf(n)));
-            add("Properties", "", true, () => Try(() => FileActions.Properties(Handle, path)));
+            if (path != null)
+            {
+                if (file) { add("Play", "", true, () => { if (SelectedNode == n) Pick(n); else SelectedNode = n; }); menu.Items.Add(new ToolStripSeparator()); }
+                add("Copy", "Ctrl+C", item, () => CopyNode(n));
+                add("Copy as path", "", true, () => Try(() => Clipboard.SetText("\"" + path + "\"")));
+                add("Paste", "Ctrl+V", Editable && FileActions.CanPaste(), () => PasteAt(n));
+                menu.Items.Add(new ToolStripSeparator());
+                add("Rename", "F2", item && Editable, () => StartRename(n));
+                add("Delete", "Del", item && Editable, () => DeleteNode(n));
+                menu.Items.Add(new ToolStripSeparator());
+                add("Show in Explorer", "", true, () => Try(() => FileActions.ShowInExplorer(path)));
+                add("Refresh", "F5", true, () => Reload(FolderOf(n)));
+                add("Properties", "", true, () => Try(() => FileActions.Properties(Handle, path)));
+                menu.Items.Add(new ToolStripSeparator());
+            }
+            add("Collapse all", "", true, CloseFolders);
             menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(this, at);
         }
@@ -227,14 +247,14 @@ namespace SampCheck
         void PasteAt(TreeNode n)
         {
             TreeNode folder = FolderOf(n);
-            if (folder == null) return;
+            if (folder == null || !Editable) return;
             Try(() => FileActions.Paste(FindForm().Handle, PathOf(folder)));
             Reload(folder);
         }
 
         void DeleteNode(TreeNode n)
         {
-            if (!IsItem(n)) return;
+            if (!IsItem(n) || !Editable) return;
             string path = PathOf(n);
             string what = Directory.Exists(path) ? "the folder \"" + n.Text + "\" and everything in it" : "\"" + n.Text + "\"";
             if (MessageBox.Show(FindForm(), "Move " + what + " to the Recycle Bin?", "Delete", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
@@ -261,7 +281,7 @@ namespace SampCheck
         // Clicking a name twice plays it again, so unlike Explorer it takes F2 or the menu to rename.
         void StartRename(TreeNode n)
         {
-            if (!IsItem(n)) return;
+            if (!IsItem(n) || !Editable) return;
             LabelEdit = true; Renaming = true;
             n.BeginEdit();
             IntPtr box = SendMessage(Handle, 0x110F, IntPtr.Zero, IntPtr.Zero);

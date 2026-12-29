@@ -46,13 +46,15 @@ namespace SampCheck
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
         readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file");
         readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), octaveBox = Combo(50, "-5", "-4", "-3", "-2", "-1", "0", "+1", "+2", "+3", "+4", "+5");
-        readonly CheckBox curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked");
+        readonly CheckBox curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
+        readonly Label channelLabel = Text_("Channel");
         readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
         readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
-        int octave;
         string lastFile = "", error = "", wantedDevice = "";
         bool loading = true;
         const double PreviewTime = 2;
+        bool useMidi;
+        int shift;                          // semitones added to the notes from MIDI and the computer keyboard
         bool checkDaily; DateTime lastCheck; string newest = "";
         volatile int wanted;                // counts picks, so that a load can tell when it is no longer the latest
         readonly object loadGate = new object();
@@ -75,7 +77,7 @@ namespace SampCheck
             Text = "SampCheck";
             BackColor = Theme.Back; ForeColor = Theme.Text;
             ClientSize = new Size(1120, 760);
-            MinimumSize = new Size(960, 640);
+            MinimumSize = new Size(1000, 640);
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
 
@@ -112,7 +114,7 @@ namespace SampCheck
             c.Items.AddRange(items);
             return c;
         }
-        static CheckBox Check(string text) { return new CheckBox { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 3, 3, 3) }; }
+        static CheckBox Check(string text) { return new DarkCheck { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 3, 3, 3) }; }
         static NumericUpDown Number(decimal min, decimal max, int places, int width)
         {
             return new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = places, Width = width, BorderStyle = BorderStyle.FixedSingle, Anchor = AnchorStyles.Left };
@@ -184,15 +186,16 @@ namespace SampCheck
             right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, previewCheck, Text_("Volume"), volume), 0, 2);
             right.Controls.Add(envView, 0, 3);
             right.Controls.Add(env, 0, 4);
-            // The device list gives way when the window is narrow.
+            // What is right of the line works for the computer keyboard too. The device list gives way when the window is narrow.
+            var line = new Panel { Width = 1, Height = 22, BackColor = Theme.Dim, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 0, 0) };
             var midiRow = Table(3, 1);
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             deviceBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            midiRow.Controls.Add(Text_("MIDI in"), 0, 0);
+            midiRow.Controls.Add(midiCheck, 0, 0);
             midiRow.Controls.Add(deviceBox, 1, 0);
-            midiRow.Controls.Add(Row_(Push("Refresh", delegate { RefreshDevices(); }), Text_("Channel"), channelBox, Text_("Transpose"), transposeBox, velocityCheck, Text_("Octave"), octaveBox), 2, 0);
+            midiRow.Controls.Add(Row_(Push("Refresh", delegate { RefreshDevices(); }), channelLabel, channelBox, velocityCheck, line, Text_("Transpose"), transposeBox, Text_("Octave"), octaveBox), 2, 0);
             right.Controls.Add(midiRow, 0, 5);
             right.Controls.Add(piano, 0, 6);
 
@@ -272,9 +275,10 @@ namespace SampCheck
             // Back to the list, so that the arrow keys go on browsing.
             foreach (ComboBox c in new[] { joinBox, viewBox, loopBox, octaveBox }) c.DropDownClosed += delegate { tree.Focus(); };
             curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
-            octaveBox.SelectedIndexChanged += delegate { SetOctave(octaveBox.SelectedIndex - 5); };
+            octaveBox.SelectedIndexChanged += apply;
             transposeBox.ValueChanged += apply; volume.ValueChanged += apply;
-            deviceBox.SelectedIndexChanged += delegate { if (!loading) OpenDevice(); };
+            deviceBox.SelectedIndexChanged += delegate { if (!loading) { wantedDevice = (string)deviceBox.SelectedItem; OpenDevice(); } };
+            midiCheck.CheckedChanged += delegate { if (!loading) { useMidi = midiCheck.Checked; OpenDevice(); } };
             timer.Tick += delegate
             {
                 piano.Poll();
@@ -353,6 +357,10 @@ namespace SampCheck
                 catch (Exception e) { error = "Can't change Explorer's menu: " + e.Message.Trim(); }
             };
             menu.Items.Add(item);
+            var edit = new ToolStripMenuItem("Allow file editing (rename, delete and paste in the list)") { Checked = tree.Editable };
+            edit.Click += delegate { tree.Editable = !tree.Editable; };
+            menu.Items.Add(edit);
+            menu.Items.Add(new ToolStripSeparator());
             var daily = new ToolStripMenuItem("Check for updates every day") { Checked = checkDaily };
             daily.Click += delegate { checkDaily = !checkDaily; };
             menu.Items.Add(daily);
@@ -363,12 +371,13 @@ namespace SampCheck
 
         void Browse()
         {
-            using (var d = new FolderBrowserDialog { Description = "Choose a folder of samples", ShowNewFolderButton = false })
+            string at = File.Exists(pathBox.Text) ? Path.GetDirectoryName(pathBox.Text) : pathBox.Text;
+            try
             {
-                if (Directory.Exists(pathBox.Text)) d.SelectedPath = pathBox.Text;
-                else if (File.Exists(pathBox.Text)) d.SelectedPath = Path.GetDirectoryName(pathBox.Text);
-                if (d.ShowDialog(this) == DialogResult.OK) Go(d.SelectedPath);
+                string path = BrowseDialog.Show(Handle, at);
+                if (path != null) Go(path);
             }
+            catch (Exception e) { error = "Can't browse: " + e.Message.Trim(); }
         }
 
         /// <summary>Reads the file in the background. Picking another one first abandons this one.</summary>
@@ -432,13 +441,13 @@ namespace SampCheck
             engine.Loop = (LoopMode)loopBox.SelectedIndex;
             engine.Env.Curved = curveCheck.Checked;
             engine.Volume = (float)Math.Pow(volume.Value / 100.0, 2);
-            int channel = channelBox.SelectedIndex, transpose = (int)transposeBox.Value;
-            if (channel != midi.Channel || transpose != midi.Transpose) engine.AllOff();    // or their note-offs would be missed
-            midi.Channel = channel; midi.Transpose = transpose;
+            int channel = channelBox.SelectedIndex, was = shift;
+            shift = (int)transposeBox.Value + 12 * (octaveBox.SelectedIndex - 5);
+            if (channel != midi.Channel || shift != was) { ReleaseKeys(); engine.AllOff(); }     // or their note-offs would be missed
+            midi.Channel = channel; midi.Transpose = shift;
             midi.Velocity = velocityCheck.Checked;
             ShowWave();
             ShowEnvelope();
-            SetOctave(octave);
         }
 
         void ShowEnvelope()
@@ -455,32 +464,29 @@ namespace SampCheck
             envView.Invalidate();
         }
 
-        void SetOctave(int value)
-        {
-            ReleaseKeys();
-            octave = Math.Max(-5, Math.Min(5, value));
-            octaveBox.SelectedIndex = octave + 5;
-        }
-
         void RefreshDevices()
         {
             bool was = loading;
             loading = true;
+            List<string> found = MidiIn.Devices();
             deviceBox.Items.Clear();
-            deviceBox.Items.Add("(none)");
-            foreach (string d in MidiIn.Devices()) deviceBox.Items.Add(d);
-            int i = wantedDevice == "" ? 0 : deviceBox.Items.IndexOf(wantedDevice);
-            // With nothing chosen before, use the first device there is.
-            if (wantedDevice == "" && deviceBox.Items.Count > 1) i = 1;
-            deviceBox.SelectedIndex = Math.Max(0, i);
+            deviceBox.Items.AddRange(found.ToArray());
+            bool any = found.Count > 0;
+            if (!any) deviceBox.Items.Add("No devices found");
+            // If the one used before is missing, the first stands in for it.
+            deviceBox.SelectedIndex = Math.Max(0, found.IndexOf(wantedDevice));
+            midiCheck.Enabled = any;
+            midiCheck.Checked = any && useMidi;
             loading = was;
-            OpenDevice(false);
+            OpenDevice();
         }
 
-        void OpenDevice(bool chosen = true)
+        void OpenDevice()
         {
-            if (chosen) wantedDevice = (string)deviceBox.SelectedItem;
-            string problem = midi.Open(deviceBox.SelectedIndex - 1);
+            bool on = midiCheck.Checked;
+            deviceBox.Enabled = channelBox.Enabled = velocityCheck.Enabled = on;
+            channelLabel.ForeColor = on ? Theme.Text : Theme.Off;
+            string problem = midi.Open(on ? deviceBox.SelectedIndex : -1);
             error = problem == null ? "" : "MIDI input " + deviceBox.SelectedItem + ": " + problem;
         }
 
@@ -511,14 +517,14 @@ namespace SampCheck
             if (number && ((key >= Keys.D0 && key <= Keys.D9) || key == Keys.OemMinus || key == Keys.OemPeriod)) return false;
 
             if (key == Keys.Escape) { engine.AllOff(); return true; }
-            if (key == Keys.OemMinus || key == Keys.Oemplus) { SetOctave(octave + (key == Keys.Oemplus ? 1 : -1)); return true; }
+            if (key == Keys.OemMinus || key == Keys.Oemplus) { octaveBox.SelectedIndex = Math.Max(0, Math.Min(10, octaveBox.SelectedIndex + (key == Keys.Oemplus ? 1 : -1))); return true; }
             int i = Array.IndexOf(Lower, key), j = Array.IndexOf(Upper, key);
             if (i < 0 && j < 0) return false;
             // A key still down from before the last file change stays silent until it is pressed again.
             bool repeat = ((long)m.LParam & 0x40000000) != 0;
             if (!repeat && !held.ContainsKey(key))
             {
-                note = (i >= 0 ? 48 + i : 60 + j) + 12 * octave;
+                note = (i >= 0 ? 48 + i : 60 + j) + shift;
                 held[key] = note;
                 engine.NoteOn(note, 1);
             }
@@ -555,17 +561,19 @@ namespace SampCheck
             channelBox.SelectedIndex = (int)Num(s, "channel", 0, 0, 16);
             transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
             volume.Value = (int)Num(s, "volume", 60, 0, 100);
-            octave = (int)Num(s, "octave", 0, -5, 5);
+            octaveBox.SelectedIndex = 5 + (int)Num(s, "octave", 0, -5, 5);
             loopBox.SelectedIndex = (int)Num(s, "loop", 1, 0, 2);
             previewCheck.Checked = Num(s, "preview", 1, 0, 1) == 1;
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
+            tree.Editable = Num(s, "editing", 1, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
             lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
             s.TryGetValue("newest", out newest);
             newest = newest ?? "";
             s.TryGetValue("midi", out wantedDevice);
             wantedDevice = wantedDevice ?? "";
+            useMidi = Num(s, "usemidi", wantedDevice == "(none)" ? 0 : 1, 0, 1) == 1;        // 1.0 had "(none)" in the list instead
             return s;
         }
 
@@ -584,8 +592,9 @@ namespace SampCheck
             put("path", File.Exists(lastFile) ? lastFile : pathBox.Text);
             put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
             put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopBox.SelectedIndex);
-            put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octave);
-            put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octaveBox.SelectedIndex - 5);
+            put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            put("editing", tree.Editable ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }

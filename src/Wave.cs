@@ -22,7 +22,7 @@ namespace SampCheck
         public const int MaxSamples = 100000000;    // 400 MB in memory, or over half an hour
         public const string TooLong = "The file is too long: over 100 million samples.";
 
-        static readonly string[] Types = { ".wav", ".aif", ".aiff", ".aifc", ".flac", ".ogg", ".oga", ".mp3", ".m4a", ".aac", ".wma" };
+        public static readonly string[] Types = { ".wav", ".aif", ".aiff", ".aifc", ".flac", ".ogg", ".oga", ".mp3", ".m4a", ".aac", ".wma" };
         public static bool IsSound(string path) { return Array.IndexOf(Types, System.IO.Path.GetExtension(path).ToLowerInvariant()) >= 0; }
 
         /// <summary>The part to repeat: where it starts, and its length, or 0 if nothing repeats.</summary>
