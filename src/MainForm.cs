@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -43,6 +44,7 @@ namespace SampCheck
         readonly TextBox info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, TabStop = false };
         readonly Label title = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly LinkLabel updateLink = new LinkLabel { AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, LinkColor = Theme.Env, ActiveLinkColor = Color.White, Margin = new Padding(3, 0, 16, 0) };
         readonly Label octaveLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
         readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file");
@@ -54,6 +56,7 @@ namespace SampCheck
         string lastFile = "", error = "", wantedDevice = "";
         bool loading = true;
         const double PreviewTime = 2;
+        bool checkDaily; DateTime lastCheck; string newest = "";
         volatile int wanted;                // counts picks, so that a load can tell when it is no longer the latest
         readonly object loadGate = new object();
         int pickedAt; bool waiting, quiet;
@@ -100,7 +103,10 @@ namespace SampCheck
 
             string start = open, last;
             if (start == null && saved.TryGetValue("path", out last)) start = last;
-            Shown += delegate { quiet = open == null; if (!string.IsNullOrEmpty(start)) Go(start); quiet = false; tree.Focus(); };
+            Shown += delegate { quiet = open == null; if (!string.IsNullOrEmpty(start)) Go(start); quiet = false; tree.Focus();
+                ShowUpdate();
+                if (checkDaily && Math.Abs((DateTime.UtcNow - lastCheck).TotalHours) >= 24) CheckForUpdates(false);
+            };
         }
 
         static ComboBox Combo(int width, params string[] items)
@@ -194,7 +200,7 @@ namespace SampCheck
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bottom.Controls.Add(status, 0, 0);
-            bottom.Controls.Add(Row_(octaveLabel, Push("Octave -", delegate { SetOctave(octave - 1); }), Push("Octave +", delegate { SetOctave(octave + 1); })), 1, 0);
+            bottom.Controls.Add(Row_(updateLink, octaveLabel, Push("Octave -", delegate { SetOctave(octave - 1); }), Push("Octave +", delegate { SetOctave(octave + 1); })), 1, 0);
 
             var main = Table(1, 3);
             main.Padding = new Padding(8, 6, 8, 4);
@@ -249,6 +255,7 @@ namespace SampCheck
         {
             tree.FilePicked += LoadFile;
             tree.Keys = this;
+            updateLink.LinkClicked += delegate { Update_(); };
             tree.Failed += message => error = message;
             tree.Renamed += (from, to) =>
             {
@@ -305,12 +312,70 @@ namespace SampCheck
             if (error == "") tree.Focus();
         }
 
-        /// <summary>Such as 1.0.0, or 1.0.0-dev.7 for a build on the way to it. One made with build.cmd alone has no number.</summary>
-        static string FullVersion()
+        /// <summary>Looks for a newer release in the background. Unless the user asked, it says nothing when there is none or it can't tell.</summary>
+        void CheckForUpdates(bool asked)
         {
-            var a = typeof(MainForm).Assembly;
-            var full = (System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(a, typeof(System.Reflection.AssemblyInformationalVersionAttribute));
-            return full != null ? full.InformationalVersion : a.GetName().Version.ToString(3) + "-dev";
+            if (asked) error = "Checking for updates...";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Updates u = null; string problem = null;
+                try { u = Updates.Latest(); }
+                catch (Exception e) { problem = e.Message.Trim(); }
+                Later(() =>
+                {
+                    if (problem == null) { lastCheck = DateTime.UtcNow; newest = u == null ? "" : u.Version; ShowUpdate(); }
+                    if (asked) error = problem != null ? "Can't check for updates: " + problem : updateLink.Visible ? "" : "SampCheck is up to date";
+                });
+            });
+        }
+
+        void ShowUpdate()
+        {
+            updateLink.Visible = Updates.IsNewer(newest, Updates.Current);
+            updateLink.Text = (Updates.Installed ? "Update to version " : "Get version ") + newest;
+        }
+
+        void Update_()
+        {
+            if (!Updates.Installed) { OpenPage(); return; }
+            updateLink.Enabled = false;
+            updateLink.Text = "Downloading...";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string setup = null, problem = null;
+                try
+                {
+                    Updates u = Updates.Latest();
+                    if (u != null && u.Setup != null && Updates.IsNewer(u.Version, Updates.Current))
+                    {
+                        int shown = 0;
+                        setup = u.Download(percent => { if (percent >= shown + 5) { shown = percent; Later(() => updateLink.Text = "Downloading... " + percent + "%"); } });
+                    }
+                }
+                catch (Exception e) { problem = e.Message.Trim(); }
+                Later(() =>
+                {
+                    updateLink.Enabled = true;
+                    ShowUpdate();
+                    if (problem != null) { error = "Can't update: " + problem; return; }
+                    if (setup == null) { OpenPage(); return; }
+                    try { Process.Start(setup, Updates.SetupArguments()); error = "Installing the update. SampCheck will close and open again."; }
+                    catch (Exception e) { error = "Can't update: " + e.Message.Trim(); }
+                });
+            });
+        }
+
+        void OpenPage()
+        {
+            try { Process.Start(Updates.Page); }
+            catch (Exception e) { error = "Can't open the download page: " + e.Message.Trim(); }
+        }
+
+        /// <summary>Runs something on the window's own thread, if it is still open.</summary>
+        void Later(Action action)
+        {
+            try { BeginInvoke(action); }
+            catch (InvalidOperationException) { }
         }
 
         void ShowOptions(Control button)
@@ -318,7 +383,7 @@ namespace SampCheck
             string exe = Application.ExecutablePath;
             bool on = ExplorerMenu.IsOn(Registry.ClassesRoot, exe);
             var menu = new ContextMenuStrip();
-            menu.Items.Add(new ToolStripMenuItem("SampCheck " + FullVersion()) { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem("SampCheck " + Updates.Current) { Enabled = false });
             menu.Items.Add(new ToolStripSeparator());
             var item = new ToolStripMenuItem("Add \"SampCheck Here\" to Explorer's right-click menu") { Checked = on };
             item.Click += delegate
@@ -332,6 +397,10 @@ namespace SampCheck
                 catch (Exception e) { error = "Can't change Explorer's menu: " + e.Message.Trim(); }
             };
             menu.Items.Add(item);
+            var daily = new ToolStripMenuItem("Check for updates every day") { Checked = checkDaily };
+            daily.Click += delegate { checkDaily = !checkDaily; };
+            menu.Items.Add(daily);
+            menu.Items.Add(new ToolStripMenuItem("Check for updates now", null, delegate { CheckForUpdates(true); }));
             menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(button, 0, button.Height);
         }
@@ -535,6 +604,10 @@ namespace SampCheck
             previewCheck.Checked = Num(s, "preview", 1, 0, 1) == 1;
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
+            checkDaily = Num(s, "updates", 1, 0, 1) == 1;
+            lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
+            s.TryGetValue("newest", out newest);
+            newest = newest ?? "";
             s.TryGetValue("midi", out wantedDevice);
             wantedDevice = wantedDevice ?? "";
             return s;
@@ -557,6 +630,7 @@ namespace SampCheck
             put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopBox.SelectedIndex);
             put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octave);
             put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }

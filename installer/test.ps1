@@ -82,6 +82,20 @@ Test-Wizard 'new location' @(@('Update', 'Install in a new location'), @('Just m
 Set-Content $roaming 'volume=17'
 Install-App '/CURRENTUSER'
 Assert-That ((Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') 'an update keeps the folder and settings'
+
+# What the app's own updater does, with the app open: the same arguments as Updates.SetupArguments.
+$old = Start-Process "$app\SampCheck.exe" -PassThru
+for ($i = 0; $i -lt 60 -and -not $old.MainWindowTitle; $i++) { Start-Sleep -Milliseconds 250; $old.Refresh() }
+$p = Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART /CHOICE=update /RELAUNCH=1 /CURRENTUSER' -PassThru -Wait
+Assert-That ($p.ExitCode -eq 0) 'an update from inside the app succeeds'
+Assert-That $old.WaitForExit(5000) 'it closes the running app'
+for ($i = 0; $i -lt 60 -and -not ($new = Get-Process SampCheck -ErrorAction SilentlyContinue | Where-Object MainWindowTitle); $i++) { Start-Sleep -Milliseconds 250 }
+Assert-That ($new -and $new.Path -eq "$app\SampCheck.exe") 'and opens the new one'
+Start-Sleep 1
+[void]$new.CloseMainWindow(); Assert-That $new.WaitForExit(10000) 'which closes normally'
+Assert-That ((Get-Content $roaming) -contains 'volume=17') 'with the settings kept'
+Set-Content $roaming 'volume=17'
+
 Install-App '/ALLUSERS'
 Assert-That (Test-Path "$env:ProgramFiles\SampCheck\SampCheck.exe") 'all users goes in Program Files'
 Assert-That (-not (Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') 'the other copy is gone and the settings stay'

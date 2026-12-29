@@ -7,8 +7,7 @@ See the README for what works today.
 ## Next
 
 1. Detect the pitch of short loops that have no saved root note, and mark it as detected.
-2. Check for updates once a day, with a switch under Options. The installed version can download and run the new installer. The standalone version links to the download page.
-3. Play stereo files in stereo.
+2. Play stereo files in stereo.
 
 ## Then
 

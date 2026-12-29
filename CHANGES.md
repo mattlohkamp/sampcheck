@@ -24,6 +24,7 @@ The first release.
 - The version is shown under Options.
 - An icon: a sample with a hit and a loop, under an envelope.
 - Drag files out of the list, or copy, paste, rename and delete them there. Dragging always copies, and deleting uses the Recycle Bin.
+- Checks GitHub for a new version once a day, which you can turn off under Options. Nothing about you or your files is sent. The installed version can update itself.
 - Marks in the file list for files that store a root note or a loop.
 
 ### Known limits

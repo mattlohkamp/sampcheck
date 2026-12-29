@@ -62,6 +62,8 @@ Root: HKCU; Subkey: "Software\Classes\Drive\shell\SampCheck"; Flags: dontcreatek
 
 [Run]
 Filename: "{app}\SampCheck.exe"; Description: "{cm:LaunchProgram,SampCheck}"; Flags: nowait postinstall skipifsilent
+; The app's own updater asks for this
+Filename: "{app}\SampCheck.exe"; Flags: nowait runasoriginaluser skipifnotsilent; Check: Relaunch
 
 [Code]
 const
@@ -95,6 +97,11 @@ begin
   Dir := RemoveBackslashUnlessRoot(Dir);
   Result := Result and FileExists(AddBackslash(Dir) + 'SampCheck.exe');
   if not RegQueryStringValue(Root, Key, 'DisplayVersion', Version) then Version := '';
+end;
+
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
 function InitializeSetup: Boolean;

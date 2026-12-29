@@ -64,6 +64,18 @@ class T {
     finally{cu.DeleteSubKeyTree(key,false);}
     Ok(Path.GetFullPath(@"C:\\.")==@"C:\"&&Path.GetFullPath(@"C:\Windows\.")==@"C:\Windows","folder paths survive the trip");
     }
+    if(part=="updates"){
+    foreach(var v in new[]{"1.0.1 1.0.0 y","1.10.0 1.9.0 y","1.0.0 1.0.0-dev.7 y","1.0.0 1.0.0 n","1.0.0 1.1.0-dev.2 n","0.9.0 1.0.0 n","junk 1.0.0 n"," 1.0.0 n","1.1.0-beta 1.0.0 n"}){var q=v.Split(' ');Ok(Updates.IsNewer(q[0],q[1])==(q[2]=="y"),"'"+q[0]+"' over "+q[1]+": "+q[2]);}
+    byte[] file=new byte[300000];new Random(4).NextBytes(file);string sum;using(var sha=System.Security.Cryptography.SHA256.Create())sum=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLower();
+    Func<string,string,string> js=(url,h)=>"{\"tag_name\":\"v2.3.4\",\"assets\":[{\"browser_download_url\":\"https://github.com/mattlohkamp/sampcheck/releases/download/v2.3.4/a.zip\",\"digest\":null},{\"browser_download_url\":\""+url+"\",\"digest\":\""+h+"\"}]}";
+    string good="https://github.com/mattlohkamp/sampcheck/releases/download/v2.3.4/SampCheck-2.3.4-setup.exe";var u=Updates.Read(js(good,"sha256:"+sum));Ok(u.Version=="2.3.4"&&u.Setup==good&&u.Hash==sum,"reads a release");
+    Ok(Updates.Read(js("https://example.com/SampCheck-2.3.4-setup.exe","sha256:"+sum)).Setup==null&&Updates.Read(js(good,"")).Setup==null,"ignores installers from elsewhere or without a fingerprint");
+    Ok(Updates.Matches(file,sum),"fingerprint matches");file[5]^=1;Ok(!Updates.Matches(file,sum),"a changed file is caught");file[5]^=1;
+    var srv=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);srv.Start();int port=((System.Net.IPEndPoint)srv.LocalEndpoint).Port;
+    new System.Threading.Thread(()=>{for(int i=0;i<2;i++)using(var c=srv.AcceptTcpClient()){var s=c.GetStream();s.Read(new byte[4096],0,4096);var h=System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 300000\r\nConnection: close\r\n\r\n");s.Write(h,0,h.Length);s.Write(file,0,i==0?300000:1000);}}){IsBackground=true}.Start();
+    int last=0;var got=Updates.Get("http://127.0.0.1:"+port+"/",1<<20,pc=>last=pc);Ok(Updates.Matches(got,sum)&&last==100,"downloads with progress");
+    bool cutShort=false;try{Updates.Get("http://127.0.0.1:"+port+"/",1<<20,null);}catch(Exception){cutShort=true;}Ok(cutShort,"a broken download is refused");
+    }
     if(part=="preview"){
     en=new Engine();en.Env.A=.5;en.Env.D=0;en.Env.S=1;en.Env.R=.1;en.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));
     en.Preview(2);en.NoteOff(60);Run(en,(int)(R*2.45),R);Ok(en.VoiceCount==1,"a loop is held after its attack, whatever keys do");Run(en,R/4,R);Ok(en.VoiceCount==0,"then lets go");
