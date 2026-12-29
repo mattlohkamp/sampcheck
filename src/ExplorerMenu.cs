@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace SampCheck
@@ -6,6 +7,11 @@ namespace SampCheck
     /// <summary>The optional "SampCheck Here" item in Explorer's right-click menu for folders and drives. The installer can add the same one.</summary>
     public static class ExplorerMenu
     {
+        [DllImport("shell32.dll")] static extern void SHChangeNotify(int what, int flags, IntPtr a, IntPtr b);
+
+        /// <summary>Tells Explorer to look again. Otherwise it can keep showing an old icon.</summary>
+        public static void Refresh() { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); }
+
         static readonly string[] Places = { @"Directory\shell\SampCheck", @"Directory\Background\shell\SampCheck", @"Drive\shell\SampCheck" };
 
         // The \. at the end is for drives: "C:\" would otherwise swallow the closing quote.

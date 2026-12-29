@@ -316,6 +316,7 @@ namespace SampCheck
                 try
                 {
                     using (RegistryKey classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes")) ExplorerMenu.Set(classes, exe, !on);
+                    ExplorerMenu.Refresh();
                     error = on && ExplorerMenu.IsOn(Registry.ClassesRoot, exe) ? "\"SampCheck Here\" was installed for everyone on this PC, so only the uninstaller can remove it" : "";
                 }
                 catch (Exception e) { error = "Can't change Explorer's menu: " + e.Message.Trim(); }

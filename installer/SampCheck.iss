@@ -16,6 +16,8 @@ DefaultDirName={autopf}\SampCheck
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 UsedUserAreasWarning=no
+; Makes Explorer look again, or it can keep showing an old icon
+ChangesAssociations=yes
 PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
