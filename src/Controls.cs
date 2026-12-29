@@ -29,7 +29,7 @@ namespace SampCheck
     public class WaveView : Canvas
     {
         Wave wave; Join join; bool loopOnly;
-        public string Message = "Pick a wav file on the left";
+        public string Message = "Pick a sound file on the left";
 
         public void Show(Wave w, Join j, bool loop) { wave = w; join = j; loopOnly = loop; Invalidate(); }
 

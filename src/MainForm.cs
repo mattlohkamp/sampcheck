@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("SampCheck")]
@@ -27,7 +28,7 @@ namespace SampCheck
         readonly MidiIn midi;
         readonly Dictionary<Keys, int> held = new Dictionary<Keys, int>();
         readonly List<Slider> sliders = new List<Slider>();
-        readonly Timer timer = new Timer { Interval = 30 };
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 30 };
         readonly string settingsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.txt");
 
         readonly TextBox pathBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
@@ -41,13 +42,17 @@ namespace SampCheck
         readonly Label octaveLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
         readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only");
-        readonly ComboBox deviceBox = Combo(230), channelBox = Combo(70);
-        readonly CheckBox loopCheck = Check("Use loop"), curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity");
+        readonly ComboBox deviceBox = Combo(165), channelBox = Combo(70);
+        readonly CheckBox loopCheck = Check("Use loop"), curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked");
         readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
         readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
         int octave;
         string lastFile = "", error = "", wantedDevice = "";
         bool loading = true;
+        const double PreviewTime = 2;
+        volatile int wanted;                // counts picks, so that a load can tell when it is no longer the latest
+        readonly object loadGate = new object();
+        int pickedAt; bool waiting, quiet;
 
         [STAThread]
         static void Main(string[] args)
@@ -91,7 +96,7 @@ namespace SampCheck
 
             string start = open, last;
             if (start == null && saved.TryGetValue("path", out last)) start = last;
-            Shown += delegate { if (!string.IsNullOrEmpty(start)) Go(start); tree.Focus(); };
+            Shown += delegate { quiet = open == null; if (!string.IsNullOrEmpty(start)) Go(start); quiet = false; tree.Focus(); };
         }
 
         static ComboBox Combo(int width, params string[] items)
@@ -115,7 +120,9 @@ namespace SampCheck
         }
         static TableLayoutPanel Table(int columns, int rows)
         {
-            return new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = columns, RowCount = rows, Margin = new Padding(0) };
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = columns, RowCount = rows, Margin = new Padding(0) };
+            if (columns == 1) t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));   // or it would not shrink with the window
+            return t;
         }
         static FlowLayoutPanel Row(params Control[] items)
         {
@@ -168,7 +175,7 @@ namespace SampCheck
             for (int i = 1; i <= 16; i++) channelBox.Items.Add(i.ToString());
             right.Controls.Add(header, 0, 0);
             right.Controls.Add(waveRow, 0, 1);
-            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopCheck, Text_("Volume"), volume), 0, 2);
+            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopCheck, previewCheck, Text_("Volume"), volume), 0, 2);
             right.Controls.Add(envView, 0, 3);
             right.Controls.Add(env, 0, 4);
             right.Controls.Add(Row(Text_("MIDI in"), deviceBox, Push("Refresh", delegate { RefreshDevices(); }), Text_("Channel"), channelBox, Text_("Transpose"), transposeBox, velocityCheck), 0, 5);
@@ -249,6 +256,7 @@ namespace SampCheck
             timer.Tick += delegate
             {
                 piano.Poll();
+                if (waiting && Environment.TickCount - pickedAt > 150 && engine.Wave == null) { waiting = false; info.Text = ""; waveView.Message = "Loading..."; ShowWave(); }
                 string s = error != "" ? error : audio.Status + (midi.Last == "" ? "" : "     MIDI: " + midi.Last);
                 if (status.Text != s) status.Text = s;
             };
@@ -272,7 +280,7 @@ namespace SampCheck
 
         void Browse()
         {
-            using (var d = new FolderBrowserDialog { Description = "Choose a folder of wav files", ShowNewFolderButton = false })
+            using (var d = new FolderBrowserDialog { Description = "Choose a folder of samples", ShowNewFolderButton = false })
             {
                 if (Directory.Exists(pathBox.Text)) d.SelectedPath = pathBox.Text;
                 else if (File.Exists(pathBox.Text)) d.SelectedPath = Path.GetDirectoryName(pathBox.Text);
@@ -280,27 +288,53 @@ namespace SampCheck
             }
         }
 
+        /// <summary>Reads the file in the background. Picking another one first abandons this one.</summary>
         void LoadFile(string path)
         {
             lastFile = path;
             title.Text = Path.GetFileName(path);
             held.Clear();
-            try
+            engine.Wave = null;
+            pickedAt = Environment.TickCount; waiting = true;
+            int id = ++wanted;
+            bool play = previewCheck.Checked && !quiet;
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                Wave w = Wave.Load(path);
-                engine.Wave = w;
+                Wave w = null; string problem = null;
+                try
+                {
+                    // One at a time, so that running down a folder of big files does not load them all at once.
+                    lock (loadGate)
+                    {
+                        if (id != wanted) return;
+                        w = Wave.Load(path, () => id != wanted);
+                    }
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception e) { problem = e.Message.Trim(); }
+                try { BeginInvoke((Action)(() => { if (id == wanted) Loaded(w, problem, play); })); }
+                catch (InvalidOperationException) { }       // the window has closed
+            });
+        }
+
+        void Loaded(Wave w, string problem, bool play)
+        {
+            waiting = false;
+            engine.Wave = w;
+            if (w != null)
+            {
+                if (play) engine.Preview(PreviewTime);
                 var s = new StringBuilder();
                 foreach (KeyValuePair<string, string> k in w.Info) s.AppendLine(k.Key.PadRight(14) + k.Value);
                 info.Text = s.ToString();
                 piano.Root = (int)Math.Round(w.Root);
                 error = "";
             }
-            catch (Exception e)
+            else
             {
-                engine.Wave = null;
                 info.Text = "";
-                error = "Can't read " + title.Text + ": " + e.Message.Trim();
-                waveView.Message = e.Message.Trim();
+                error = "Can't read " + title.Text + ": " + problem;
+                waveView.Message = problem;
             }
             piano.Invalidate();
             ShowWave();
@@ -393,6 +427,7 @@ namespace SampCheck
             if (number && key == Keys.Enter) { tree.Focus(); return true; }     // leaving the box applies the value
             if (number && ((key >= Keys.D0 && key <= Keys.D9) || key == Keys.OemMinus || key == Keys.OemPeriod)) return false;
 
+            if (key == Keys.Escape) { engine.AllOff(); return true; }
             if (key == Keys.OemMinus || key == Keys.Oemplus) { SetOctave(octave + (key == Keys.Oemplus ? 1 : -1)); return true; }
             int i = Array.IndexOf(Lower, key), j = Array.IndexOf(Upper, key);
             if (i < 0 && j < 0) return false;
@@ -421,6 +456,7 @@ namespace SampCheck
             volume.Value = (int)Num(s, "volume", 60, 0, 100);
             octave = (int)Num(s, "octave", 0, -3, 4);
             loopCheck.Checked = Num(s, "loop", 1, 0, 1) == 1;
+            previewCheck.Checked = Num(s, "preview", 1, 0, 1) == 1;
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
             s.TryGetValue("midi", out wantedDevice);
@@ -445,6 +481,7 @@ namespace SampCheck
             put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopCheck.Checked ? 1 : 0);
             put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octave);
             put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            put("preview", previewCheck.Checked ? 1 : 0);
             try { File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }

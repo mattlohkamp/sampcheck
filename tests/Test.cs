@@ -37,11 +37,26 @@ class T {
     en=new Engine();en.Env.S=1;en.UseLoop=false;en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/2,R);Ok(en.VoiceCount==0,"loop off: plays once and stops");en.NoteOff(60);
     en.UseLoop=true;var m=new MidiIn(en);m.Channel=2;m.Handle(0x643C90);Ok(!en.IsDown(60),"midi channel filter");m.Handle(0x643C91);Ok(en.IsDown(60),"midi note on");m.Handle(0x7F40B1);m.Handle(0x003C91);Run(en,R/2,R);Ok(en.VoiceCount==1,"pedal holds");m.Handle(0x0040B1);Run(en,R/2,R);Ok(en.VoiceCount==0,"pedal release");
     }
-    if(part=="fuzz"){
-    // bad files
-    var rnd=new Random(1);byte[] good=File.ReadAllBytes(Path.Combine(d,"attack-loop.wav"));int bad=0,odd=0;string tmp=Path.Combine(d,"fuzz.wav");
-    for(int i=0;i<3000;i++){var b=(byte[])good.Clone();for(int k=0;k<6;k++)b[rnd.Next(130)]=(byte)rnd.Next(256);if(i%3==0)Array.Resize(ref b,rnd.Next(b.Length));File.WriteAllBytes(tmp,b);try{var w=Wave.Load(tmp);var e=new Engine{Wave=w};e.Env.S=1;e.NoteOn(60,1);Run(e,64,R);}catch(InvalidDataException){bad++;}catch(Exception ex){odd++;if(odd<4)Console.WriteLine(ex);}}
-    Ok(odd==0,"3000 corrupted files: "+bad+" rejected cleanly, "+odd+" crashes");
+    if(part.StartsWith("fuzz")){
+    // bad files, damaged in their headers, and for Ogg half the time in the sound instead
+    var rnd=new Random(1);string source=part=="fuzzogg"?"tone.ogg":part=="fuzzaiff"?"loop.aiff":"attack-loop.wav";byte[] good=File.ReadAllBytes(Path.Combine(d,source));int bad=0,odd=0,area=part=="fuzzogg"?5000:130,runs=part=="fuzzogg"?1500:3000;string tmp=Path.Combine(d,part+Path.GetExtension(source));
+    for(int i=0;i<runs;i++){var b=(byte[])good.Clone();for(int k=0;k<6;k++)b[part=="fuzzogg"&&i%2==1?area+rnd.Next(b.Length-area):rnd.Next(area)]=(byte)rnd.Next(256);if(i%3==0)Array.Resize(ref b,rnd.Next(b.Length));if(part!="fuzz"){for(int k=0;k<Math.Min(b.Length,4);k++)b[k]=good[k];if(part=="fuzzogg")for(int k=26;k<Math.Min(b.Length,40);k++)b[k]=good[k];}File.WriteAllBytes(tmp,b);if(part!="fuzz"&&b.Length<(part=="fuzzogg"?40:12))continue;try{var w=Wave.Load(tmp);var e=new Engine{Wave=w};e.Env.S=1;e.NoteOn(60,1);Run(e,64,R);}catch(InvalidDataException){bad++;}catch(Exception ex){odd++;if(odd<4)Console.WriteLine(ex);}}
+    Ok(odd==0,runs+" corrupted "+source+": "+bad+" rejected cleanly, "+odd+" crashes");
+    }
+    if(part=="formats"){
+    // tone.flac is what SoX made of tone.ogg
+    var og=Wave.Load(Path.Combine(d,"tone.ogg"));var fl=Wave.Load(Path.Combine(d,"tone.flac"));double off=0;for(int i=0;i<Math.Min(og.Data.Length,fl.Data.Length);i++)off=Math.Max(off,Math.Abs(og.Data[i]-fl.Data[i]));
+    Ok(og.Data.Length==17640&&fl.Data.Length==17640&&og.Rate==44100&&off<4e-5,"Ogg and FLAC agree with SoX, worst difference "+off.ToString("0.000000"));
+    Ok(og.LoopStart==1000&&og.LoopEnd==8999,"Ogg loop tags");
+    var ai=Wave.Load(Path.Combine(d,"loop.aiff"));off=0;for(int i=0;i<ai.Data.Length;i++)off=Math.Max(off,Math.Abs(ai.Data[i]-.8*Math.Sin(i/9.0)));
+    Ok(ai.Data.Length==2000&&ai.Rate==44100&&off<1e-4&&ai.LoopStart==300&&ai.LoopEnd==1500&&ai.Root==57.25,"AIFF sound, loop and root note");
+    bool quit=false;try{Wave.Load(Path.Combine(d,"tone.ogg"),()=>true);}catch(OperationCanceledException){quit=true;}Ok(quit,"loading can be abandoned");
+    }
+    if(part=="preview"){
+    en=new Engine();en.Env.A=.5;en.Env.D=0;en.Env.S=1;en.Env.R=.1;en.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));
+    en.Preview(2);en.NoteOff(60);Run(en,(int)(R*2.45),R);Ok(en.VoiceCount==1,"a loop is held after its attack, whatever keys do");Run(en,R/4,R);Ok(en.VoiceCount==0,"then lets go");
+    en.Preview(2);Run(en,R/10,R);en.NoteOn(64,1);Run(en,R*3,R);Ok(en.VoiceCount==1&&en.IsDown(64),"a played note takes over");en.AllOff();Run(en,R/10,R);Ok(en.VoiceCount==0,"stop everything");
+    en.Env.A=0;en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));en.Preview(.1);Run(en,(int)(R*.3),R);Ok(en.VoiceCount==1,"without a loop it plays on");Run(en,R/5,R);Ok(en.VoiceCount==0,"to its end");
     }
     if(part=="speed"){
     // speed

@@ -96,6 +96,7 @@ namespace SampCheck
             public bool Loop, Pedal;
             public int Note, Stage;             // stages: 0 attack, 1 decay, 2 sustain, 3 release
             public double Pos, Ratio, Gain, Phase, Level, From, ReleaseTime;
+            public double Hold = -1;           // seconds until a preview lets go, or negative for a played note
         }
 
         const int MaxVoices = 32;
@@ -126,13 +127,32 @@ namespace SampCheck
             {
                 down[note] = true;
                 if (wave == null) return;
-                foreach (Voice v in voices) if (v.Note == note) Release(v, 0.005);
-                if (voices.Count >= MaxVoices) voices.RemoveAt(0);
-                voices.Add(new Voice
-                {
-                    Wave = wave, Loop = UseLoop && wave.HasLoop, Note = note, Gain = velocity * velocity,
-                    Ratio = wave.Rate * Math.Pow(2, (note - wave.Root) / 12)
-                });
+                foreach (Voice v in voices) if (v.Note == note || v.Hold >= 0) Release(v, 0.005);
+                Start(note, velocity);
+            }
+        }
+
+        Voice Start(int note, double velocity)
+        {
+            if (voices.Count >= MaxVoices) voices.RemoveAt(0);
+            var v = new Voice
+            {
+                Wave = wave, Loop = UseLoop && wave.HasLoop, Note = note, Gain = velocity * velocity,
+                Ratio = wave.Rate * Math.Pow(2, (note - wave.Root) / 12)
+            };
+            voices.Add(v);
+            return v;
+        }
+
+        /// <summary>Plays the wave at its root note, with no key held. A loop lets go after the given time at full level; anything else plays out. A played note ends it.</summary>
+        public void Preview(double seconds)
+        {
+            lock (gate)
+            {
+                if (wave == null) return;
+                foreach (Voice v in voices) if (v.Hold >= 0) Release(v, 0.005);
+                Voice p = Start((int)Math.Round(wave.Root), 1);
+                p.Hold = p.Loop ? seconds : double.MaxValue;
             }
         }
 
@@ -143,7 +163,7 @@ namespace SampCheck
             {
                 down[note] = false;
                 foreach (Voice v in voices)
-                    if (v.Note == note && v.Stage < 3) { if (pedal) v.Pedal = true; else Release(v, -1); }
+                    if (v.Note == note && v.Hold < 0 && v.Stage < 3) { if (pedal) v.Pedal = true; else Release(v, -1); }
             }
         }
 
@@ -188,6 +208,7 @@ namespace SampCheck
                     bool alive = true;
                     for (int i = 0; i < frames; i++)
                     {
+                        if (v.Hold >= 0 && v.Stage > 0 && v.Stage < 3 && (v.Hold -= 1.0 / rate) <= 0) { Release(v, -1); v.Hold = 0; }
                         if (!Advance(v, rate) || (!v.Loop && v.Pos > v.Wave.Data.Length + 16)) { alive = false; break; }
                         float s = (float)(Reader.At(v.Wave, v.Loop, v.Pos, step, join) * v.Level * v.Gain) * volume;
                         output[i * 2] += s;

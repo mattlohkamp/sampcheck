@@ -20,6 +20,25 @@ static class Sounds
         // A tone that falls in level and then loops: under 0.2 s in all.
         Write(Path.Combine(dir, "attack-loop.wav"), 44100, 1, 16, false,
             Fill(LoopEnd + 1, i => Math.Sin(2 * Math.PI * i / 168) * Math.Max(0.4, 1 - i / 6000.0)), LoopStart, LoopEnd);
+        WriteAiff(Path.Combine(dir, "loop.aiff"), Fill(2000, i => 0.8 * Math.Sin(i / 9.0)), 300, 1500);
+    }
+
+    /// <summary>A 16-bit mono AIFF with a loop and a root note of A3, 25 cents sharp.</summary>
+    public static void WriteAiff(string path, double[] samples, int loopStart, int loopEnd)
+    {
+        using (var w = new BinaryWriter(File.Create(path)))
+        {
+            Action<string> tag = t => w.Write(Encoding.ASCII.GetBytes(t));
+            Action<long, int> put = (v, bytes) => { while (bytes-- > 0) w.Write((byte)(v >> 8 * bytes)); };
+            tag("FORM"); put(4 + 26 + 28 + 28 + 16 + samples.Length * 2, 4); tag("AIFF");
+            tag("COMM"); put(18, 4); put(1, 2); put(samples.Length, 4); put(16, 2); put(0x400E, 2); put(44100L << 16, 4); put(0, 4);
+            tag("MARK"); put(20, 4); put(2, 2);
+            foreach (int m in new[] { 1, 2 }) { put(m, 2); put(m == 1 ? loopStart : loopEnd + 1, 4); put(0, 2); }
+            put(0, 2);
+            tag("INST"); put(20, 4); put(57, 1); put(-25, 1); put(0, 6); put(1, 2); put(1, 2); put(2, 2); put(0, 6);
+            tag("SSND"); put(8 + samples.Length * 2, 4); put(0, 8);
+            foreach (double s in samples) put((long)Math.Round(s * 32767), 2);
+        }
     }
 
     public static double[] Fill(int n, Func<int, double> f) { var d = new double[n]; for (int i = 0; i < n; i++) d[i] = f(i); return d; }

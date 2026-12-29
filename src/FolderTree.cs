@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace SampCheck
 {
-    /// <summary>Drives, folders and wav files. Each node's Tag is its full path. Folders are read when opened.</summary>
+    /// <summary>Drives, folders and sound files. Each node's Tag is its full path. Folders are read when opened.</summary>
     public class FolderTree : TreeView
     {
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int StrCmpLogicalW(string a, string b);
@@ -22,8 +22,6 @@ namespace SampCheck
         }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SetWindowTheme(Handle, "DarkMode_Explorer", null); }
-
-        static bool IsWav(string path) { return path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase); }
 
         static TreeNode AddFolder(TreeNodeCollection nodes, string text, string path)
         {
@@ -48,8 +46,8 @@ namespace SampCheck
                 foreach (DirectoryInfo d in folders)
                     if ((d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0) AddFolder(node.Nodes, d.Name, d.FullName);
                 foreach (FileInfo f in files)
-                    if (IsWav(f.Name)) node.Nodes.Add(new TreeNode(f.Name) { Tag = f.FullName, ForeColor = Theme.Wave });
-                if (node.Nodes.Count == 0) node.Nodes.Add(new TreeNode("(no wav files)") { ForeColor = Theme.Dim });
+                    if (Wave.IsSound(f.Name)) node.Nodes.Add(new TreeNode(f.Name) { Tag = f.FullName, ForeColor = Theme.Wave });
+                if (node.Nodes.Count == 0) node.Nodes.Add(new TreeNode("(no sound files)") { ForeColor = Theme.Dim });
             }
             catch (Exception ex) { node.Nodes.Add(new TreeNode("(" + ex.Message.Trim() + ")") { ForeColor = Theme.Dim }); }
         }
@@ -66,7 +64,7 @@ namespace SampCheck
         void Pick(TreeNode n)
         {
             var path = n.Tag as string;
-            if (path != null && IsWav(path) && File.Exists(path) && FilePicked != null) FilePicked(path);
+            if (path != null && Wave.IsSound(path) && File.Exists(path) && FilePicked != null) FilePicked(path);
         }
 
         /// <summary>Opens a folder, or selects a file. Returns null, or what went wrong.</summary>
@@ -92,7 +90,7 @@ namespace SampCheck
                         {
                             // Hidden folders and other file types are left out of the list, but a typed path still works.
                             if (Directory.Exists(at)) next = AddFolder(node.Nodes, part, at);
-                            else return "Not a wav file: " + path;
+                            else return "Not a sound file: " + path;
                         }
                         node = next;
                         if (Directory.Exists(at)) Open(node);

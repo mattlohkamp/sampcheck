@@ -5,7 +5,7 @@ using System.Text;
 
 namespace SampCheck
 {
-    /// <summary>A wav file: mono samples for playback, plus everything its chunks tell us.</summary>
+    /// <summary>A sound file: mono samples for playback, plus everything the file tells us about itself.</summary>
     public class Wave
     {
         public string Path;
@@ -18,6 +18,12 @@ namespace SampCheck
         public bool HasLoop { get { return LoopStart >= 0; } }
         public int LoopLength { get { return LoopEnd - LoopStart + 1; } }
 
+        public const int MaxSamples = 100000000;    // 400 MB in memory, or over half an hour
+        public const string TooLong = "The file is too long: over 100 million samples.";
+
+        static readonly string[] Types = { ".wav", ".aif", ".aiff", ".aifc", ".flac", ".ogg", ".oga", ".mp3", ".m4a", ".aac", ".wma" };
+        public static bool IsSound(string path) { return Array.IndexOf(Types, System.IO.Path.GetExtension(path).ToLowerInvariant()) >= 0; }
+
         void Add(string name, string value) { Info.Add(new KeyValuePair<string, string>(name, value)); }
 
         static readonly string[] Names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -26,13 +32,67 @@ namespace SampCheck
             return Names[((note % 12) + 12) % 12] + (int)(Math.Floor(note / 12.0) - 1);
         }
 
-        public static Wave Load(string path)
+        /// <summary>Goes by what is in the file, not its extension. When cancelled turns true it gives up with OperationCanceledException.</summary>
+        public static Wave Load(string path, Func<bool> cancelled = null)
         {
             if (new FileInfo(path).Length > 200L * 1024 * 1024) throw new InvalidDataException("File is over 200 MB.");
             byte[] b = File.ReadAllBytes(path);
-            if (b.Length < 12 || Tag(b, 0) != "RIFF" || Tag(b, 8) != "WAVE") throw new InvalidDataException("Not a RIFF/WAVE file.");
-
             var w = new Wave { Path = path };
+            if (b.Length >= 12 && Tag(b, 0) == "RIFF" && Tag(b, 8) == "WAVE") w.ReadWav(b);
+            else if (b.Length >= 12 && Tag(b, 0) == "FORM") Aiff.Read(w, b);
+            else if (Vorbis.Is(b)) w.ReadVorbis(b, cancelled);
+            else if (path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Not a RIFF/WAVE file.");
+            else
+            {
+                int channels;
+                w.Data = MediaFile.Decode(path, cancelled, out w.Rate, out channels);
+                w.Describe(b.Length, System.IO.Path.GetExtension(path).TrimStart('.').ToUpperInvariant(), channels);
+                w.NoRoot(); w.NoLoop();
+            }
+            return w;
+        }
+
+        /// <summary>Adds the facts that every format has.</summary>
+        internal void Describe(long bytes, string format, int channels)
+        {
+            if (Data.Length == 0) throw new InvalidDataException("The file has no samples.");
+            Add("File size", bytes.ToString("N0") + " bytes");
+            Add("Format", format);
+            Add("Channels", channels == 1 ? "mono" : channels + " (played as mono)");
+            Add("Sample rate", Rate.ToString("N0") + " Hz");
+            Add("Samples", Data.Length.ToString("N0"));
+            double sec = (double)Data.Length / Rate;
+            Add("Length", sec < 1 ? (sec * 1000).ToString("0.0") + " ms" : sec.ToString("0.00") + " s");
+        }
+
+        internal void NoRoot() { Add("Root note", "not stored, using C4"); }
+        internal void NoLoop() { Add("Loop", "none"); }
+
+        void ReadVorbis(byte[] b, Func<bool> cancelled)
+        {
+            Vorbis v = Vorbis.Decode(b, cancelled);
+            Data = v.Data; Rate = v.Rate;
+            Describe(b.Length, "Ogg Vorbis", v.Channels);
+            NoRoot();
+            // Ogg has no loop points of its own, but game music often keeps them in these tags.
+            long start = -1, end = -1, length = -1, t;
+            foreach (KeyValuePair<string, string> c in v.Comments)
+                if (long.TryParse(c.Value, out t) && t >= 0 && t < int.MaxValue)
+                    switch (c.Key.ToUpperInvariant().Replace("_", ""))
+                    {
+                        case "LOOPSTART": start = t; break;
+                        case "LOOPEND": end = t; break;
+                        case "LOOPLENGTH": length = t; break;
+                    }
+            if (start >= 0 && (length > 0 || end > start)) SetLoop(start, length > 0 ? start + length - 1 : end, 0, 0, 1);
+            else NoLoop();
+            foreach (KeyValuePair<string, string> c in v.Comments)
+                if (c.Value.Length > 0 && c.Value.Length < 500) Add(c.Key.Length < 2 ? c.Key : char.ToUpper(c.Key[0]) + c.Key.Substring(1).ToLower(), c.Value);
+        }
+
+        void ReadWav(byte[] b)
+        {
+            Wave w = this;
             int format = 0, channels = 0, bits = 0, align = 0, dataAt = -1, dataLen = 0, smplAt = -1, smplLen = 0;
             var chunks = new List<string>();
             var tags = new List<KeyValuePair<string, string>>();
@@ -76,37 +136,36 @@ namespace SampCheck
                 w.Data[s] = double.IsNaN(sum) || double.IsInfinity(sum) ? 0f : (float)sum;
             }
 
-            w.Add("File size", b.Length.ToString("N0") + " bytes");
-            w.Add("Audio data", dataLen.ToString("N0") + " bytes");
-            w.Add("Format", bits + "-bit " + (isFloat ? "float" : "PCM"));
-            w.Add("Channels", channels == 1 ? "mono" : channels + " (played as mono)");
-            w.Add("Sample rate", w.Rate.ToString("N0") + " Hz");
-            w.Add("Samples", n.ToString("N0"));
-            double sec = (double)n / w.Rate;
-            w.Add("Length", sec < 1 ? (sec * 1000).ToString("0.0") + " ms" : sec.ToString("0.00") + " s");
-
-            if (smplAt >= 0) w.ReadSmpl(b, smplAt, smplLen, n);
-            else { w.Add("Root note", "not stored, using C4"); w.Add("Loop", "none"); }
+            w.Describe(b.Length, bits + "-bit " + (isFloat ? "float" : "PCM") + " WAV", channels);
+            if (smplAt >= 0) w.ReadSmpl(b, smplAt, smplLen);
+            else { w.NoRoot(); w.NoLoop(); }
             w.Info.AddRange(tags);
             w.Add("Chunks", string.Join(", ", chunks.ToArray()));
-            return w;
         }
 
-        void ReadSmpl(byte[] b, int at, int len, int n)
+        void ReadSmpl(byte[] b, int at, int len)
         {
             uint unity = BitConverter.ToUInt32(b, at + 12), fraction = BitConverter.ToUInt32(b, at + 16), loops = BitConverter.ToUInt32(b, at + 28);
-            if (unity <= 127)
-            {
-                Root = unity + fraction / 4294967296.0;
-                Add("Root note", NoteName((int)unity) + " (MIDI " + unity + ")" + (fraction == 0 ? "" : " +" + (fraction / 42949672.96).ToString("0.0") + " cents"));
-            }
-            else Add("Root note", "invalid, using C4");
-
-            if (loops == 0 || len < 60) { Add("Loop", "none"); return; }
+            SetRoot(unity, fraction / 42949672.96);
+            if (loops == 0 || len < 60) { NoLoop(); return; }
             uint type = BitConverter.ToUInt32(b, at + 40), start = BitConverter.ToUInt32(b, at + 44), end = BitConverter.ToUInt32(b, at + 48), count = BitConverter.ToUInt32(b, at + 56);
-            if (start > end || start >= n) { Add("Loop", "invalid (" + start + " to " + end + ")"); return; }
+            SetLoop(start, end, count, type, loops);
+        }
+
+        internal void SetRoot(uint note, double cents)
+        {
+            if (note > 127) { Add("Root note", "invalid, using C4"); return; }
+            Root = note + cents / 100;
+            Add("Root note", NoteName((int)note) + " (MIDI " + note + ")" + (cents == 0 ? "" : " " + cents.ToString("+0.0;-0.0") + " cents"));
+        }
+
+        /// <summary>End is inclusive. A count of 0 means forever, and type is as in a wav file: 0 forward, 1 ping-pong, 2 backward.</summary>
+        internal void SetLoop(long start, long end, uint count, uint type, uint loops)
+        {
+            int n = Data.Length;
+            if (start < 0 || start > end || start >= n) { Add("Loop", "invalid (" + start + " to " + end + ")"); return; }
             LoopStart = (int)start;
-            LoopEnd = (int)Math.Min(end, (uint)(n - 1));
+            LoopEnd = (int)Math.Min(end, n - 1);
             Add("Loop", LoopStart.ToString("N0") + " to " + LoopEnd.ToString("N0") + (count == 0 ? ", forever" : ", " + count + " times (played forever)"));
             if (type != 0) Add("Loop type", (type == 1 ? "ping-pong" : type == 2 ? "backward" : "type " + type) + " (played forward)");
             if (loops > 1) Add("Loops stored", loops + " (using the first)");
