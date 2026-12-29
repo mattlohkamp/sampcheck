@@ -95,7 +95,7 @@ namespace SampCheck
             }
         }
 
-        public static bool Matches(byte[] file, string hash)
+        public static bool Matches(Stream file, string hash)
         {
             using (var sha = new SHA256CryptoServiceProvider())
                 return string.Equals(BitConverter.ToString(sha.ComputeHash(file)).Replace("-", ""), hash, StringComparison.OrdinalIgnoreCase);
@@ -105,18 +105,30 @@ namespace SampCheck
         public string Download(Action<int> progress)
         {
             CleanUp();
-            byte[] file = Get(Setup, 100 << 20, progress);
-            if (!Matches(file, Hash)) throw new InvalidDataException("The download doesn't match what was released, so it wasn't used.");
+            return Save(Get(Setup, 100 << 20, progress), Hash);
+        }
+
+        static FileStream held;
+
+        /// <summary>
+        /// Saves an installer, then locks it and checks what was saved, so that no other program can swap it before it runs.
+        /// It stays locked until SampCheck closes, by which time the installer is running.
+        /// </summary>
+        public static string Save(byte[] file, string hash)
+        {
             string folder = Path.Combine(Path.GetTempPath(), "SampCheck update " + Path.GetRandomFileName());
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, "SampCheck-setup.exe");
             File.WriteAllBytes(path, file);
+            held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!Matches(held, hash)) { CleanUp(); throw new InvalidDataException("The download doesn't match what was released, so it wasn't used."); }
             return path;
         }
 
         /// <summary>Removes installers left from earlier updates.</summary>
         public static void CleanUp()
         {
+            if (held != null) { held.Dispose(); held = null; }
             foreach (string folder in Directory.GetDirectories(Path.GetTempPath(), "SampCheck update *"))
                 try { Directory.Delete(folder, true); }
                 catch (IOException) { }

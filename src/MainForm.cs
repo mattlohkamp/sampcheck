@@ -10,13 +10,16 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SampCheck")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
+// Windows' own DLLs come only from Windows' own folder, never from beside the app, which may be somewhere like Downloads.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace SampCheck
 {
     public class MainForm : Form, IMessageFilter
     {
         [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(IntPtr none);
+        [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(int places);
         [DllImport("user32.dll")] static extern IntPtr LoadImage(IntPtr module, IntPtr id, int type, int width, int height, int flags);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int message, IntPtr w, IntPtr l);
 
@@ -63,6 +66,7 @@ namespace SampCheck
         [STAThread]
         static void Main(string[] args)
         {
+            SetDefaultDllDirectories(0x800);        // the same for the DLLs that .NET and Windows load by themselves
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm(args.Length > 0 ? args[0] : null));

@@ -2,6 +2,20 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-28
+
+Safer updates. All three of these needed something harmful to be on the PC already.
+
+### Security
+
+- An update can't be swapped for something else between being checked and being run.
+- An install for everyone never runs the uninstaller of a copy that is just for you, because other programs could have tampered with it. It tells you about that copy instead.
+- Windows' own DLLs are only loaded from Windows, never from the folder SampCheck is in or the one it opens.
+
+### Fixed
+
+- Updating leaves any other copy of SampCheck alone. It used to remove it without asking.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

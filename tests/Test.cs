@@ -91,10 +91,17 @@ class T {
     Func<string,string,string> js=(url,h)=>"{\"tag_name\":\"v2.3.4\",\"assets\":[{\"browser_download_url\":\"https://github.com/mattlohkamp/sampcheck/releases/download/v2.3.4/a.zip\",\"digest\":null},{\"browser_download_url\":\""+url+"\",\"digest\":\""+h+"\"}]}";
     string good="https://github.com/mattlohkamp/sampcheck/releases/download/v2.3.4/SampCheck-2.3.4-setup.exe";var u=Updates.Read(js(good,"sha256:"+sum));Ok(u.Version=="2.3.4"&&u.Setup==good&&u.Hash==sum,"reads a release");
     Ok(Updates.Read(js("https://example.com/SampCheck-2.3.4-setup.exe","sha256:"+sum)).Setup==null&&Updates.Read(js(good,"")).Setup==null,"ignores installers from elsewhere or without a fingerprint");
-    Ok(Updates.Matches(file,sum),"fingerprint matches");file[5]^=1;Ok(!Updates.Matches(file,sum),"a changed file is caught");file[5]^=1;
+    Func<byte[],bool> same=x=>Updates.Matches(new MemoryStream(x),sum);Ok(same(file),"fingerprint matches");file[5]^=1;Ok(!same(file),"a changed file is caught");
+    bool refused=false;try{Updates.Save(file,sum);}catch(InvalidDataException){refused=true;}Ok(refused,"and never saved for use");file[5]^=1;
+    // a small program stands in for the installer
+    byte[] prog=File.ReadAllBytes(Path.Combine(Environment.SystemDirectory,"whoami.exe"));string psum;using(var sha=System.Security.Cryptography.SHA256.Create())psum=BitConverter.ToString(sha.ComputeHash(prog)).Replace("-","");
+    string saved=Updates.Save(prog,psum),dir=Path.GetDirectoryName(saved);Func<Action,bool> stops=act=>{try{act();return false;}catch(IOException){return true;}catch(UnauthorizedAccessException){return true;}};
+    Ok(stops(()=>File.WriteAllBytes(saved,file))&&stops(()=>File.Delete(saved))&&stops(()=>File.Move(saved,saved+"2"))&&stops(()=>Directory.Move(dir,dir+"2")),"a saved installer can't be changed, deleted or moved");
+    using(var pr=Process.Start(new ProcessStartInfo(saved){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})){pr.StandardOutput.ReadToEnd();pr.WaitForExit();Ok(pr.ExitCode==0,"but it runs");}
+    Updates.CleanUp();Ok(!Directory.Exists(dir),"and is tidied away");
     var srv=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);srv.Start();int port=((System.Net.IPEndPoint)srv.LocalEndpoint).Port;
     new System.Threading.Thread(()=>{for(int i=0;i<2;i++)using(var c=srv.AcceptTcpClient()){var s=c.GetStream();s.Read(new byte[4096],0,4096);var h=System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 300000\r\nConnection: close\r\n\r\n");s.Write(h,0,h.Length);s.Write(file,0,i==0?300000:1000);}}){IsBackground=true}.Start();
-    int last=0;var got=Updates.Get("http://127.0.0.1:"+port+"/",1<<20,pc=>last=pc);Ok(Updates.Matches(got,sum)&&last==100,"downloads with progress");
+    int last=0;var got=Updates.Get("http://127.0.0.1:"+port+"/",1<<20,pc=>last=pc);Ok(same(got)&&last==100,"downloads with progress");
     bool cutShort=false;try{Updates.Get("http://127.0.0.1:"+port+"/",1<<20,null);}catch(Exception){cutShort=true;}Ok(cutShort,"a broken download is refused");
     }
     if(part=="preview"){

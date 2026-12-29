@@ -160,6 +160,8 @@ begin
 end;
 
 // Offers to remove a copy that this install is not replacing. Returns what went wrong, if anything did.
+// Any program can change what the registry says about a copy that is just for this user. So as administrator, Setup must never run that
+// copy's uninstaller: it could be anything, and it would get administrator rights.
 function RemoveCopy(Root: Integer): String;
 var
   Dir, Version, Uninstaller: String;
@@ -170,6 +172,15 @@ begin
   if not FindCopy(Root, Dir, Version) then Exit;
   Same := (Root = HKCU) <> IsAdminInstallMode;
   if Same and (CompareText(Dir, RemoveBackslashUnlessRoot(WizardDirValue)) = 0) then Exit;
+  if (Root = HKCU) and IsAdmin then
+  begin
+    if Same then
+      Result := 'SampCheck is already installed just for you, in:' + #13#10 + Dir + #13#10#13#10 + 'To move it, run Setup again without "Run as administrator".'
+    else
+      SuppressibleMsgBox('There is another copy of SampCheck, installed just for you, in:' + #13#10 + Dir + #13#10#13#10 +
+        'If you only want one, you can uninstall that copy in Windows Settings, under Apps.', mbInformation, MB_OK, IDOK);
+    Exit;
+  end;
   if not RegQueryStringValue(Root, Key, 'UninstallString', Uninstaller) then Exit;
   Uninstaller := RemoveQuotes(Uninstaller);
   if not FileExists(Uninstaller) then Exit;
@@ -188,6 +199,8 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  Result := '';
+  if Choice = 'update' then Exit;      // an update leaves any other copy alone
   Result := RemoveCopy(HKLM64);
   if Result = '' then Result := RemoveCopy(HKCU);
 end;

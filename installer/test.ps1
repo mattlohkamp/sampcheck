@@ -26,6 +26,19 @@ Invoke-App "$zip\SampCheck.exe"
 Assert-That (Test-Path "$zip\settings.txt") 'standalone settings are beside the exe'
 Assert-That (-not (Test-Path $roaming)) 'and not in AppData'
 
+# DLLs beside the app, or in the folder it is started from, must be left alone. These are harmless copies of another one.
+$bait = Join-Path ([IO.Path]::GetTempPath()) 'SampCheck bait'
+New-Item -ItemType Directory -Force $bait | Out-Null
+foreach ($name in 'avrt', 'winmm', 'mfplat', 'mfreadwrite', 'dwmapi', 'mmdevapi', 'cryptsp', 'cryptbase', 'profapi') { foreach ($to in $zip, $bait) { Copy-Item "$env:SystemRoot\System32\version.dll" "$to\$name.dll" } }
+$p = Start-Process "$zip\SampCheck.exe" "`"$env:SystemRoot\Media`"" -WorkingDirectory $bait -PassThru
+Start-Sleep 4
+$p.Refresh()
+$loaded = @($p.Modules | ForEach-Object FileName)
+$wrong = @($loaded | Where-Object { $_ -like '*.dll' -and ($_ -like "$zip\*" -or $_ -like "$bait\*") })
+[void]$p.CloseMainWindow()
+Assert-That ($p.WaitForExit(10000) -and ($loaded -like '*\winmm.dll') -and -not $wrong) "no DLLs are loaded from the app's or the current folder $wrong"
+Remove-Item "$zip\*.dll"
+
 $setup = (Get-Item "$dist\*-setup.exe").FullName
 function Install-App($options) {
     $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $options" -PassThru -Wait
@@ -78,7 +91,7 @@ function Test-Wizard($what, $steps) {
 Test-Wizard 'update' @(@('Install in a new location', 'Update'), @('Select Additional Tasks', ''))
 Test-Wizard 'new location' @(@('Update', 'Install in a new location'), @('Just me', 'Everyone on this PC'), @("$env:ProgramFiles\SampCheck", ''), @('Select Destination Location', ''))
 
-# Upgrading in place keeps the folder and settings. Switching to all users leaves one copy, in Program Files.
+# Upgrading in place keeps the folder and settings.
 Set-Content $roaming 'volume=17'
 Install-App '/CURRENTUSER'
 Assert-That ((Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') 'an update keeps the folder and settings'
@@ -100,16 +113,19 @@ Set-Content $roaming 'volume=17'
 
 Install-App '/ALLUSERS'
 Assert-That (Test-Path "$env:ProgramFiles\SampCheck\SampCheck.exe") 'all users goes in Program Files'
-Assert-That (-not (Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') 'the other copy is gone and the settings stay'
-Install-App "/CURRENTUSER /DIR=`"$app`" /TASKS=explorermenu"
-Assert-That (-not (Test-Path "$env:ProgramFiles\SampCheck\SampCheck.exe") -and (Test-Path $classes)) 'and the same the other way round'
-
-$moved = "$env:LOCALAPPDATA\SampCheck moved"
-Install-App "/CURRENTUSER /DIR=`"$moved`""
-Assert-That ((Test-Path "$moved\SampCheck.exe") -and -not (Test-Path "$app\SampCheck.exe")) 'a new location replaces the old one'
-Install-App "/CURRENTUSER"
+Assert-That ((Test-Path "$app\SampCheck.exe") -and (Get-Content $roaming) -eq 'volume=17') "an administrator's install never runs this user's uninstaller, and the settings stay"
+Install-App '/CURRENTUSER /CHOICE=update'
+Install-App '/ALLUSERS /CHOICE=update'
+Assert-That ((Test-Path "$app\SampCheck.exe") -and (Test-Path "$env:ProgramFiles\SampCheck\SampCheck.exe")) 'updates leave the other copy alone'
+$moved = "$env:ProgramFiles\SampCheck moved"
+Install-App "/ALLUSERS /DIR=`"$moved`""
+Assert-That ((Test-Path "$moved\SampCheck.exe") -and -not (Test-Path "$env:ProgramFiles\SampCheck\SampCheck.exe")) 'a new location replaces the old one'
+Install-App '/ALLUSERS'
 Assert-That (Test-Path "$moved\SampCheck.exe") 'and is remembered'
-$app = $moved
+$p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$env:LOCALAPPDATA\SampCheck elsewhere`"" -PassThru -Wait
+Assert-That ($p.ExitCode -ne 0 -and (Test-Path "$app\SampCheck.exe")) "moving this user's copy as administrator is refused"
+Install-App '/CURRENTUSER /TASKS=explorermenu'
+Assert-That (-not (Test-Path "$moved\SampCheck.exe") -and (Test-Path $classes)) 'installing for one user can replace the copy for everyone'
 
 Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
 for ($i = 0; $i -lt 40 -and (Test-Path "$app\SampCheck.exe"); $i++) { Start-Sleep -Milliseconds 250 }
