@@ -1,0 +1,10 @@
+# Opens a pull request when a newer version of a build action comes out.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
