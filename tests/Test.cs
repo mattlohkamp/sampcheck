@@ -52,6 +52,15 @@ class T {
     Ok(ai.Data.Length==2000&&ai.Rate==44100&&off<1e-4&&ai.LoopStart==300&&ai.LoopEnd==1500&&ai.Root==57.25,"AIFF sound, loop and root note");
     bool quit=false;try{Wave.Load(Path.Combine(d,"tone.ogg"),()=>true);}catch(OperationCanceledException){quit=true;}Ok(quit,"loading can be abandoned");
     }
+    if(part=="explorer"){
+    // in a key of its own, so the real menu is left alone
+    string key=@"Software\SampCheckTest"+Process.GetCurrentProcess().Id;var cu=Microsoft.Win32.Registry.CurrentUser;
+    try{using(var k=cu.CreateSubKey(key)){Ok(!ExplorerMenu.IsOn(k,@"C:\a b\x.exe"),"menu starts off");ExplorerMenu.Set(k,@"C:\a b\x.exe",true);Ok(ExplorerMenu.IsOn(k,@"C:\a b\x.exe")&&!ExplorerMenu.IsOn(k,@"C:\other.exe"),"menu on, for this copy only");
+      using(var c=k.OpenSubKey(@"Drive\shell\SampCheck\command"))Ok((string)c.GetValue(null)=="\"C:\\a b\\x.exe\" \"%V\\.\"","menu command");
+      ExplorerMenu.Set(k,@"C:\a b\x.exe",false);Ok(!ExplorerMenu.IsOn(k,@"C:\a b\x.exe")&&k.OpenSubKey(@"Drive\shell\SampCheck")==null,"menu off again");}}
+    finally{cu.DeleteSubKeyTree(key,false);}
+    Ok(Path.GetFullPath(@"C:\\.")==@"C:\"&&Path.GetFullPath(@"C:\Windows\.")==@"C:\Windows","folder paths survive the trip");
+    }
     if(part=="preview"){
     en=new Engine();en.Env.A=.5;en.Env.D=0;en.Env.S=1;en.Env.R=.1;en.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));
     en.Preview(2);en.NoteOff(60);Run(en,(int)(R*2.45),R);Ok(en.VoiceCount==1,"a loop is held after its attack, whatever keys do");Run(en,R/4,R);Ok(en.VoiceCount==0,"then lets go");

@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SampCheck")]
 [assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
@@ -140,7 +141,7 @@ namespace SampCheck
             top.Controls.Add(Text_("Folder"), 0, 0);
             pathBox.Anchor = AnchorStyles.Left | AnchorStyles.Right; pathBox.Dock = DockStyle.None;
             top.Controls.Add(pathBox, 1, 0);
-            top.Controls.Add(Row_(Push("Go", delegate { Go(pathBox.Text); }), Push("Browse...", delegate { Browse(); })), 2, 0);
+            top.Controls.Add(Row_(Push("Go", delegate { Go(pathBox.Text); }), Push("Browse...", delegate { Browse(); }), Push("Options", (o, e) => ShowOptions((Control)o))), 2, 0);
 
             var header = Table(2, 1);
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -276,6 +277,26 @@ namespace SampCheck
         {
             error = tree.Go(path) ?? "";
             if (error == "") tree.Focus();
+        }
+
+        void ShowOptions(Control button)
+        {
+            string exe = Application.ExecutablePath;
+            bool on = ExplorerMenu.IsOn(Registry.ClassesRoot, exe);
+            var menu = new ContextMenuStrip();
+            var item = new ToolStripMenuItem("Add \"SampCheck Here\" to Explorer's right-click menu") { Checked = on };
+            item.Click += delegate
+            {
+                try
+                {
+                    using (RegistryKey classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes")) ExplorerMenu.Set(classes, exe, !on);
+                    error = on && ExplorerMenu.IsOn(Registry.ClassesRoot, exe) ? "\"SampCheck Here\" was installed for everyone on this PC, so only the uninstaller can remove it" : "";
+                }
+                catch (Exception e) { error = "Can't change Explorer's menu: " + e.Message.Trim(); }
+            };
+            menu.Items.Add(item);
+            menu.Closed += delegate { BeginInvoke((Action)menu.Dispose); };
+            menu.Show(button, 0, button.Height);
         }
 
         void Browse()

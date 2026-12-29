@@ -15,6 +15,7 @@ VersionInfoVersion={#Version}
 DefaultDirName={autopf}\SampCheck
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+UsedUserAreasWarning=no
 PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -27,6 +28,7 @@ OutputBaseFilename=SampCheck-{#Version}-setup
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+Name: explorermenu; Description: "Add ""SampCheck Here"" to the right-click menu for folders"; Flags: unchecked
 
 [Files]
 Source: "..\SampCheck.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -35,6 +37,22 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 [Icons]
 Name: "{autoprograms}\SampCheck"; Filename: "{app}\SampCheck.exe"
 Name: "{autodesktop}\SampCheck"; Filename: "{app}\SampCheck.exe"; Tasks: desktopicon
+
+[Registry]
+; The same entries as src\ExplorerMenu.cs
+Root: HKA; Subkey: "Software\Classes\Directory\shell\SampCheck"; ValueType: string; ValueData: "SampCheck Here"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\SampCheck"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\SampCheck.exe"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\SampCheck\command"; ValueType: string; ValueData: """{app}\SampCheck.exe"" ""%V\."""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\SampCheck"; ValueType: string; ValueData: "SampCheck Here"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\SampCheck"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\SampCheck.exe"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\SampCheck\command"; ValueType: string; ValueData: """{app}\SampCheck.exe"" ""%V\."""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Drive\shell\SampCheck"; ValueType: string; ValueData: "SampCheck Here"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Drive\shell\SampCheck"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\SampCheck.exe"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Drive\shell\SampCheck\command"; ValueType: string; ValueData: """{app}\SampCheck.exe"" ""%V\."""; Tasks: explorermenu
+; Clean up if it was switched on inside the app instead
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\SampCheck"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\SampCheck"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\SampCheck"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\SampCheck.exe"; Description: "{cm:LaunchProgram,SampCheck}"; Flags: nowait postinstall skipifsilent

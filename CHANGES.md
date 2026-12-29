@@ -18,3 +18,4 @@ This will be 0.1.0, the first release.
 - Esc stops all sound.
 - Files load in the background, so big ones don't hold up browsing.
 - An installer, and a standalone zip. The standalone version keeps its settings beside the exe.
+- Optional "SampCheck Here" in Explorer's right-click menu for folders and drives.
