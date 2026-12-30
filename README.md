@@ -21,7 +21,6 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
 - Open folders update automatically if you change them outside of SampCheck.
 - Right-click any folder in Windows and pick "SampCheck Here" to start listening.
-- Pick what the sound comes out of, or let it follow Windows.
 - Goes light or dark along with Windows, or stays the way you set it.
 - Available as a normal install, or a portable version.
 - Supports WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
