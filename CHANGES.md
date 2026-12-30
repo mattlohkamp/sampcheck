@@ -2,6 +2,21 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Open folders keep themselves up to date. Files that are added, removed, renamed or changed by other programs show up in the list within a second or so, without a refresh.
+- If the loaded sound changes on disk, SampCheck loads the new version by itself, even in the middle of a note.
+- The waveform shows where each note is playing, including as it goes round the loop.
+- Ping-pong and backward loops play the way the file says. They used to play forward. A new box next to the loop setting tries any of the three on any loop.
+- A loop that the file says to play a number of times plays that often, and then the rest of the file. It used to go on forever, and still does if you choose the loop type yourself.
+- The details always show the loop type, forward included.
+
+### Fixed
+
+- SampCheck never gets in the way of other programs using your files. A folder opened with "SampCheck Here" couldn't be renamed or deleted until SampCheck was closed, and a sound couldn't be changed or deleted while it was loading.
+
 ## [1.1.1] - 2026-12-28
 
 Safer updates. All three of these needed something harmful to be on the PC already.

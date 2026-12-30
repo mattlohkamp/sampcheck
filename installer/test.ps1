@@ -33,10 +33,13 @@ foreach ($name in 'avrt', 'winmm', 'mfplat', 'mfreadwrite', 'dwmapi', 'mmdevapi'
 $p = Start-Process "$zip\SampCheck.exe" "`"$env:SystemRoot\Media`"" -WorkingDirectory $bait -PassThru
 Start-Sleep 4
 $p.Refresh()
+$renamed = $true
+try { Rename-Item $bait 'SampCheck bait 2' -ErrorAction Stop; Rename-Item "$bait 2" 'SampCheck bait' } catch { $renamed = $false }
 $loaded = @($p.Modules | ForEach-Object FileName)
 $wrong = @($loaded | Where-Object { $_ -like '*.dll' -and ($_ -like "$zip\*" -or $_ -like "$bait\*") })
 [void]$p.CloseMainWindow()
 Assert-That ($p.WaitForExit(10000) -and ($loaded -like '*\winmm.dll') -and -not $wrong) "no DLLs are loaded from the app's or the current folder $wrong"
+Assert-That $renamed 'the folder it is started from can still be renamed'
 Remove-Item "$zip\*.dll"
 
 $setup = (Get-Item "$dist\*-setup.exe").FullName

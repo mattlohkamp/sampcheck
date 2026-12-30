@@ -13,6 +13,12 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   Drag(v,q[4],-500,-500); Ok(e.R==0,"far outside clamps"); q=Pts(v); Drag(v,q[4],q[4].X+30,q[4].Y); Ok(e.R>0,"release can be pulled back out from 0"); Ok(ed>=6,"edits reported");
   var en=new Engine(); var k=new Piano(en){Dock=DockStyle.None,Size=new Size(828,78)}; float w=828f/36;
   M(k,"OnMouseDown",w*14.5f,70); Ok(en.IsDown(60),"piano click plays C4"); M(k,"OnMouseMove",w*15.5f,70); Ok(!en.IsDown(60)&&en.IsDown(62),"sliding moves to D4"); M(k,"OnMouseUp",0,0); Ok(!en.IsDown(62),"letting go stops it");
+  // the playheads, over a silent wave of 1000 samples, 400 pixels wide
+  var wv=new WaveView{Dock=DockStyle.None,Size=new Size(400,100)}; wv.Show(new Wave{Rate=1000,Data=new float[1000],LoopStart=500,LoopEnd=749},Join.Smooth,false,LoopMode.Section);
+  Func<int,bool> lit=x=>{using(var b=new Bitmap(400,100)){wv.DrawToBitmap(b,new Rectangle(0,0,400,100)); return b.GetPixel(x,20).R>150;}};
+  Func<double,System.Collections.Generic.List<Head>> head=at=>new System.Collections.Generic.List<Head>{new Head{Pos=at,Level=1}};
+  Ok(!lit(100),"no playhead at first"); wv.ShowHeads(head(250)); Ok(lit(100)&&!lit(300),"playhead is where the note is"); wv.ShowHeads(head(750)); Ok(!lit(100)&&lit(300),"and leaves no trail");
+  wv.Show(new Wave{Rate=1000,Data=new float[1000],LoopStart=500,LoopEnd=749},Join.Smooth,true,LoopMode.Section); wv.ShowHeads(head(625)); Ok(lit(200),"it follows the loop-only view"); wv.ShowHeads(new System.Collections.Generic.List<Head>()); Ok(!lit(200),"and goes");
   // the folder list, on real files in a temporary folder
   string dir=Path.Combine(Path.GetTempPath(),"SampCheck list "+System.Diagnostics.Process.GetCurrentProcess().Id),sub=Path.Combine(dir,"sub"); Directory.CreateDirectory(sub);
   try { foreach(var n in new[]{"a.wav","b.wav"}) File.WriteAllText(Path.Combine(dir,n),n);
@@ -30,6 +36,22 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   foreach(var kd in new[]{Keys.F2,Keys.Delete,Keys.Control|Keys.V}) typeof(FolderTree).GetMethod("OnKeyDown",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(t,new object[]{new KeyEventArgs(kd)});
   Ok(!t.Renaming&&before==string.Join("|",Directory.GetFileSystemEntries(dir,"*",SearchOption.AllDirectories)),"with editing off, F2, Del and Ctrl+V do nothing"); t.Editable=true;
   int was=picks; t.CloseFolders(); bool shut=true; foreach(TreeNode n in t.Nodes) shut&=!n.IsExpanded; Ok(shut&&picks==was,"collapse all closes every folder and plays nothing");
+  // changes made by other programs, which the list picks up by itself
+  string live=Path.Combine(dir,"live"),inner=Path.Combine(live,"inner"); Directory.CreateDirectory(inner); foreach(var n in new[]{"a.wav","c.wav"}) File.WriteAllText(Path.Combine(live,n),n);
+  t.Go(inner); t.Go(Path.Combine(live,"c.wav")); foreach(TreeNode n in t.SelectedNode.Parent.Nodes) if(n.Text=="inner") n.Expand();
+  var c=t.SelectedNode; var lf=c.Parent; var inn=lf.Nodes[0]; was=picks; Func<string> names=()=>{var s1=""; foreach(TreeNode n in lf.Nodes) s1+=n.Text+" "; return s1;};
+  File.WriteAllText(Path.Combine(live,"b.wav"),"b"); File.WriteAllText(Path.Combine(live,"b.txt"),"b"); Directory.CreateDirectory(Path.Combine(live,"zoo"));
+  Ok(Until(()=>names()=="inner zoo a.wav b.wav c.wav ")&&t.SelectedNode==c&&picks==was&&inn.IsExpanded,"new files and folders appear in order, and nothing else moves or plays");
+  File.WriteAllBytes(Path.Combine(live,"b.wav"),Looped()); Ok(Until(()=>lf.Nodes[3].StateImageIndex==3),"a file that changed gets its marks: "+lf.Nodes[3].ToolTipText);
+  File.WriteAllText(Path.Combine(live,"b.wav"),"plain"); Ok(Until(()=>lf.Nodes[3].StateImageIndex==0&&lf.Nodes[3].ToolTipText==""),"and loses them again");
+  File.WriteAllText(Path.Combine(inner,"deep.wav"),"d"); Ok(Until(()=>inn.Nodes.Count==1&&inn.Nodes[0].Text=="deep.wav"),"an empty open folder fills up");
+  File.Delete(Path.Combine(inner,"deep.wav")); Ok(Until(()=>inn.Nodes[0].Text=="(no sound files)")&&inn.Nodes.Count==1&&inn.IsExpanded,"and empties, staying open");
+  File.Move(Path.Combine(live,"a.wav"),Path.Combine(live,"d.wav")); Ok(Until(()=>names()=="inner zoo b.wav c.wav d.wav ")&&t.SelectedNode==c,"a renamed file moves to its new place");
+  File.Delete(Path.Combine(live,"c.wav")); Ok(Until(()=>names()=="inner zoo b.wav d.wav ")&&picks==was,"deleting the selected file plays nothing");
+  string wf=Path.Combine(live,"d.wav"); int told=0; t.FileChanged+=x=>{if(x==wf)told++;}; t.Watch(wf); Pump(1200); Ok(told==0,"an unchanged file is not reported");
+  File.WriteAllText(wf,"new contents"); Ok(Until(()=>told==1),"the loaded file is reported when it changes");
+  lf.Collapse(); File.Delete(wf); Pump(1200); int gone=told; File.WriteAllText(wf,"written again"); Ok(gone==1&&Until(()=>told==2),"also when it is deleted and written again, in a closed folder"); Pump(1200); Ok(told==2,"once each time"); lf.Expand();
+  bool moves=false; for(int i=0;i<20&&!moves;i++) try{Directory.Move(live,live+"2");moves=true;}catch(IOException){Pump(20);} Ok(moves&&Until(()=>lf.TreeView==null),"a folder with an open folder in it can still be renamed by others");
   Ok(FileActions.Data((string)file.Tag).GetFileDropList()[0]==(string)file.Tag,"dragging offers the file");
   if(Environment.GetEnvironmentVariable("CI")!=null){ FileActions.Recycle(IntPtr.Zero,Path.Combine(dir,"Kick.wav")); Ok(!File.Exists(Path.Combine(dir,"Kick.wav")),"delete"); }
   } finally { Directory.Delete(dir,true); }
@@ -47,6 +69,11 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   show(u=>{u.Latest=()=>rel("1.2.0","x");u.Download=(r,pr)=>{hold.WaitOne(5000);try{pr(50);}catch(OperationCanceledException){stopped.Set();throw;}return "x";};u.Install=x=>{ran=x;return 0;};},u=>{Wait(u,"available"); B(u,"yes").PerformClick(); B(u,"no").PerformClick(); hold.Set(); bool s1=stopped.WaitOne(5000); Pump(100); Ok(s1&&ran==null,"cancelling stops the download and installs nothing");});
   show(u=>{u.Latest=()=>rel("1.2.0","x");u.Download=(r,pr)=>{throw new Exception("cut short");};},u=>{Wait(u,"available"); B(u,"yes").PerformClick(); Ok(Wait(u,"cut short"),"says why a download failed");});
   return f; }
+ static bool Until(Func<bool> done){var t=System.Diagnostics.Stopwatch.StartNew();while(!done()&&t.ElapsedMilliseconds<8000)Pump(10);return done();}
+ // a short WAV that stores root note C4 and a loop
+ static byte[] Looped(){var s=new MemoryStream();var w=new BinaryWriter(s);Action<string> tag=x=>w.Write(System.Text.Encoding.ASCII.GetBytes(x));
+  tag("RIFF");w.Write(4+24+8+200+8+60);tag("WAVEfmt ");w.Write(16);w.Write((short)1);w.Write((short)1);w.Write(44100);w.Write(88200);w.Write((short)2);w.Write((short)16);tag("data");w.Write(200);w.Write(new byte[200]);
+  tag("smpl");w.Write(60);foreach(int x in new[]{0,0,0,60,0,0,0,1,0,0,0,10,90,0,0})w.Write(x);return s.ToArray();}
  static void Pump(int ms){var t=System.Diagnostics.Stopwatch.StartNew();while(t.ElapsedMilliseconds<ms){Application.DoEvents();System.Threading.Thread.Sleep(2);}}
  static Control G(UpdateDialog u,string n){return (Control)typeof(UpdateDialog).GetField(n,BindingFlags.Instance|BindingFlags.NonPublic).GetValue(u);}
  static Button B(UpdateDialog u,string n){return (Button)G(u,n);}

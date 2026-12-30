@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace SampCheck
 {
-    /// <summary>Drives, folders and sound files. Each node's Tag is its full path. Folders are read when opened.</summary>
+    /// <summary>Drives, folders and sound files. Each node's Tag is its full path. Folders are read when opened, and kept up to date while open.</summary>
     public class FolderTree : TreeView
     {
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int StrCmpLogicalW(string a, string b);
@@ -19,9 +19,21 @@ namespace SampCheck
         public event Action<string> FilePicked;
         public event Action<string> Failed;
         public event Action<string, string> Renamed;        // old path, new path
+        public event Action<string> FileChanged;            // the watched file has new contents
         public IMessageFilter Keys;
         public bool Renaming { get; private set; }
         public bool Editable = true;        // whether files can be renamed, deleted or pasted here
+        /// <summary>A file or folder in the list, with what tells whether it has changed since.</summary>
+        class Entry : TreeNode
+        {
+            public long Size; public DateTime Written;
+            public bool Missing;        // it was gone at the last look
+            public Entry(string text, string path) : base(text) { Tag = path; }
+        }
+
+        readonly System.Windows.Forms.Timer look = new System.Windows.Forms.Timer { Interval = 500 };
+        bool looking, menuOpen;
+        int version;        // counts the app's own changes to the list, so that an older look at the disk is not applied over them
         bool quiet;         // while the list is being rebuilt, selecting a file does not play it
 
         // While a mouse button is down, Windows handles this list's messages itself, past the form's key filter. So offer it the keys again here.
@@ -38,17 +50,33 @@ namespace SampCheck
             HideSelection = false; ShowLines = false; FullRowSelect = true;
             StateImageList = MarkImages(); ShowNodeToolTips = true;
             foreach (DriveInfo d in DriveInfo.GetDrives()) AddFolder(Nodes, d.Name, d.Name);
+            look.Tick += delegate { Look(); };
         }
 
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SetWindowTheme(Handle, "DarkMode_Explorer", null); }
+        protected override void Dispose(bool disposing) { if (disposing) look.Dispose(); base.Dispose(disposing); }
+
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SetWindowTheme(Handle, "DarkMode_Explorer", null); look.Start(); }
+
+        static Entry FolderNode(string text, string path)
+        {
+            var n = new Entry(text, path);
+            n.Nodes.Add("");    // placeholder, so the folder can be opened
+            return n;
+        }
 
         static TreeNode AddFolder(TreeNodeCollection nodes, string text, string path)
         {
-            var n = new TreeNode(text) { Tag = path };
-            n.Nodes.Add("");    // placeholder, so the folder can be opened
+            Entry n = FolderNode(text, path);
             nodes.Add(n);
             return n;
         }
+
+        static Entry FileNode(FileInfo f)
+        {
+            return new Entry(f.Name, f.FullName) { ForeColor = Theme.Wave, StateImageIndex = 0, Size = f.Length, Written = f.LastWriteTimeUtc };
+        }
+
+        static TreeNode Note(string text) { return new TreeNode("(" + text + ")") { ForeColor = Theme.Dim }; }
 
         protected override void OnBeforeExpand(TreeViewCancelEventArgs e) { Fill(e.Node); base.OnBeforeExpand(e); }
         protected override void OnAfterCollapse(TreeViewEventArgs e) { StopScan(e.Node); base.OnAfterCollapse(e); }
@@ -88,12 +116,14 @@ namespace SampCheck
 
         void StopScan(TreeNode folder) { Scan s; if (scans.TryGetValue(folder, out s)) { s.Stop = true; scans.Remove(folder); } }
 
-        /// <summary>Marks the files that store a root note or a loop, in the background.</summary>
+        void StopScans(TreeNode n) { StopScan(n); foreach (TreeNode child in n.Nodes) StopScans(child); }
+
+        /// <summary>Marks the files that store a root note or a loop, in the background. An earlier scan of the same folder goes on.</summary>
         void StartScan(TreeNode folder, List<TreeNode> nodes)
         {
-            StopScan(folder);
             if (nodes.Count == 0) return;
-            var scan = scans[folder] = new Scan();
+            Scan scan;
+            if (!scans.TryGetValue(folder, out scan)) scans[folder] = scan = new Scan();
             var paths = nodes.ConvertAll(n => (string)n.Tag);
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -131,27 +161,163 @@ namespace SampCheck
 
         void Fill(TreeNode node)
         {
+            version++;
+            StopScan(node);
             node.Nodes.Clear();
             var marked = new List<TreeNode>();
+            string problem;
+            foreach (FileSystemInfo i in Read((string)node.Tag, out problem))
+            {
+                var f = i as FileInfo;
+                if (f != null) { Entry n = FileNode(f); node.Nodes.Add(n); marked.Add(n); }
+                else if (!IsHidden(i)) AddFolder(node.Nodes, i.Name, i.FullName);
+            }
+            StartScan(node, marked);
+            if (node.Nodes.Count == 0) node.Nodes.Add(Note(problem ?? "no sound files"));
+        }
+
+        static bool IsHidden(FileSystemInfo i) { return (i.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0; }
+
+        /// <summary>The folders and then the sound files in a folder, in order. If it can't be read there are none, and problem says why.</summary>
+        static List<FileSystemInfo> Read(string path, out string problem)
+        {
+            var found = new List<FileSystemInfo>();
+            problem = null;
             try
             {
-                var dir = new DirectoryInfo((string)node.Tag);
-                var folders = new List<DirectoryInfo>(dir.GetDirectories());
-                var files = new List<FileInfo>(dir.GetFiles());
-                folders.Sort((a, b) => StrCmpLogicalW(a.Name, b.Name));
-                files.Sort((a, b) => StrCmpLogicalW(a.Name, b.Name));
-                foreach (DirectoryInfo d in folders)
-                    if ((d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0) AddFolder(node.Nodes, d.Name, d.FullName);
-                foreach (FileInfo f in files)
-                    if (Wave.IsSound(f.Name))
-                    {
-                        var n = new TreeNode(f.Name) { Tag = f.FullName, ForeColor = Theme.Wave, StateImageIndex = 0 };
-                        node.Nodes.Add(n); marked.Add(n);
-                    }
-                StartScan(node, marked);
-                if (node.Nodes.Count == 0) node.Nodes.Add(new TreeNode("(no sound files)") { ForeColor = Theme.Dim });
+                foreach (FileSystemInfo i in new DirectoryInfo(path).GetFileSystemInfos())
+                    if (i is DirectoryInfo || Wave.IsSound(i.Name)) found.Add(i);
+                found.Sort((a, b) => a is DirectoryInfo == b is DirectoryInfo ? StrCmpLogicalW(a.Name, b.Name) : a is DirectoryInfo ? -1 : 1);
             }
-            catch (Exception ex) { node.Nodes.Add(new TreeNode("(" + ex.Message.Trim() + ")") { ForeColor = Theme.Dim }); }
+            catch (Exception e) { found.Clear(); problem = e.Message.Trim(); }
+            return found;
+        }
+
+        class Listing { public TreeNode Folder; public string Path, Problem; public List<FileSystemInfo> Items; }
+
+        static void AddOpen(TreeNodeCollection nodes, List<Listing> open)
+        {
+            foreach (TreeNode n in nodes)
+                if (n.IsExpanded && PathOf(n) != null) { open.Add(new Listing { Folder = n, Path = PathOf(n) }); AddOpen(n.Nodes, open); }
+        }
+
+        string watched, watchedStamp, lastStamp;
+
+        /// <summary>Reports when this file changes from what it is now, even if its folder is closed.</summary>
+        public void Watch(string path) { watched = path; watchedStamp = lastStamp = Stamp(path); }
+
+        // Null if the file isn't there. This only asks Windows about the file, without reading it.
+        static string Stamp(string path)
+        {
+            try { var f = new FileInfo(path); return f.Exists ? f.Length + " " + f.LastWriteTimeUtc.Ticks : null; }
+            catch (Exception) { return null; }
+        }
+
+        // Waits until two looks agree, so that a file is not loaded half written.
+        void CheckWatched(string stamp)
+        {
+            bool settled = stamp == lastStamp;
+            lastStamp = stamp;
+            if (!settled || stamp == null || stamp == watchedStamp) return;
+            watchedStamp = stamp;
+            if (FileChanged != null) FileChanged(watched);
+        }
+
+        // Reads the open folders again in the background. Windows can report changes instead, but that keeps the folders in use,
+        // so that no other program could rename the folder they are in.
+        void Look()
+        {
+            Form form = FindForm();
+            if (looking || Renaming || menuOpen) return;
+            var open = new List<Listing>();
+            if (form == null || form.WindowState != FormWindowState.Minimized) AddOpen(Nodes, open);
+            string file = watched;      // looked at even when minimized, because MIDI can still play it
+            if (open.Count == 0 && file == null) return;
+            looking = true;
+            int at = version;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int start = Environment.TickCount;
+                foreach (Listing l in open) l.Items = Read(l.Path, out l.Problem);
+                string stamp = file == null ? null : Stamp(file);
+                int took = Environment.TickCount - start;
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        looking = false;
+                        look.Interval = Math.Max(500, Math.Min(30000, took * 10));      // go easy on slow drives
+                        if (Renaming || menuOpen) return;
+                        foreach (Listing l in open) if (at == version && l.Folder.TreeView == this && l.Folder.IsExpanded) Merge(l);
+                        if (file != null && file == watched) CheckWatched(stamp);
+                    }));
+                }
+                catch (InvalidOperationException) { }       // the window has closed
+            });
+        }
+
+        /// <summary>Brings an open folder up to date, leaving alone what has not changed. What is playing goes on.</summary>
+        void Merge(Listing now)
+        {
+            TreeNodeCollection nodes = now.Folder.Nodes;
+            var shown = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+            TreeNode note = null;
+            foreach (TreeNode n in nodes) { var e = n as Entry; if (e != null) shown[PathOf(e)] = e; else note = n; }
+
+            var added = new List<KeyValuePair<Entry, Entry>>();     // each with the one it goes after, or null
+            var marked = new List<TreeNode>();
+            Entry last = null;
+            foreach (FileSystemInfo i in now.Items)
+            {
+                Entry n; var f = i as FileInfo;
+                if (shown.TryGetValue(i.FullName, out n))
+                {
+                    shown.Remove(i.FullName);
+                    n.Missing = false;
+                    if (n.Text != i.Name) { n.Text = i.Name; n.Tag = i.FullName; }
+                    if (f != null && (n.Size != f.Length || n.Written != f.LastWriteTimeUtc))
+                    {
+                        n.Size = f.Length; n.Written = f.LastWriteTimeUtc;
+                        n.StateImageIndex = 0; n.ToolTipText = "";
+                        marked.Add(n);
+                    }
+                    if (f == null && IsHidden(i)) continue;     // opened by its path, so it is not in order
+                }
+                else
+                {
+                    if (f == null && IsHidden(i)) continue;
+                    n = f == null ? FolderNode(i.Name, i.FullName) : FileNode(f);
+                    added.Add(new KeyValuePair<Entry, Entry>(n, last));
+                    if (f != null) marked.Add(n);
+                }
+                last = n;
+            }
+
+            // Some programs save by deleting a file and writing it again, so it has to be gone twice in a row.
+            var gone = new List<Entry>();
+            foreach (Entry n in shown.Values) if (n.Missing) gone.Add(n); else n.Missing = true;
+
+            int left = nodes.Count - (note == null ? 0 : 1) + added.Count - gone.Count;
+            string says = "(" + (now.Problem ?? "no sound files") + ")";
+            if (left == 0 && note != null && note.Text != says) note.Text = says;
+            if (added.Count > 0 || gone.Count > 0 || (note != null && left > 0))
+            {
+                TreeNode top = TopNode;
+                bool was = quiet;
+                quiet = true;
+                BeginUpdate();
+                try
+                {
+                    // Adding comes first, because a folder that is empty for a moment closes.
+                    foreach (KeyValuePair<Entry, Entry> a in added) nodes.Insert(a.Value == null ? 0 : a.Value.Index + 1, a.Key);
+                    if (left == 0 && note == null) nodes.Add(Note(now.Problem ?? "no sound files"));
+                    if (left > 0 && note != null) note.Remove();
+                    foreach (Entry n in gone) { StopScans(n); n.Remove(); }
+                    if (top != null && top.TreeView == this) TopNode = top;
+                }
+                finally { EndUpdate(); quiet = was; }
+            }
+            StartScan(now.Folder, marked);
         }
 
         protected override void OnAfterSelect(TreeViewEventArgs e) { base.OnAfterSelect(e); Pick(e.Node); }
@@ -236,7 +402,8 @@ namespace SampCheck
                 menu.Items.Add(new ToolStripSeparator());
             }
             add("Collapse all", "", true, CloseFolders);
-            menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
+            menuOpen = true;
+            menu.Closed += delegate { menuOpen = false; if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(this, at);
         }
 
@@ -259,7 +426,7 @@ namespace SampCheck
             string what = Directory.Exists(path) ? "the folder \"" + n.Text + "\" and everything in it" : "\"" + n.Text + "\"";
             if (MessageBox.Show(FindForm(), "Move " + what + " to the Recycle Bin?", "Delete", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             Try(() => FileActions.Recycle(FindForm().Handle, path));
-            if (!File.Exists(path) && !Directory.Exists(path)) { StopScan(n); n.Remove(); }
+            if (!File.Exists(path) && !Directory.Exists(path)) { version++; StopScans(n); if (n.TreeView != null) n.Remove(); }
         }
 
         /// <summary>Reads a folder again, keeping the selection and what is playing.</summary>
@@ -304,6 +471,7 @@ namespace SampCheck
             {
                 StopScan(n);
                 string from = PathOf(n), to = FileActions.Rename(from, name);
+                version++;
                 if (to == from) return;
                 n.Tag = to; n.Text = Path.GetFileName(to);
                 if (Directory.Exists(to)) { bool open = n.IsExpanded; n.Collapse(); n.Nodes.Clear(); n.Nodes.Add(""); if (open) n.Expand(); }

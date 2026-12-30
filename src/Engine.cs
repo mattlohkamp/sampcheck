@@ -8,6 +8,9 @@ namespace SampCheck
     /// <summary>Section is the loop stored in the file. Without one, the file plays once.</summary>
     public enum LoopMode { Off, Section, Whole }
 
+    /// <summary>Which way a loop goes round. Saved is what the file says. Ping-pong goes back and forth. Backward plays up to the end of the loop, then the loop in reverse, over and over.</summary>
+    public enum LoopWay { Saved, Forward, PingPong, Backward }
+
     /// <summary>Envelope settings. Times are in seconds, sustain is 0 to 1.</summary>
     public class Envelope
     {
@@ -49,33 +52,36 @@ namespace SampCheck
             return t;
         }
 
-        /// <summary>After reaching wrap, the last len samples before it repeat. If len is 0 it ends there. Position counts up without wrapping. Step is how far it moves per output sample.</summary>
-        public static double At(float[] d, int wrap, int len, double pos, double step, Join join)
+        /// <summary>After reaching wrap, the last len samples before it repeat. If len is 0 it ends there. Position counts up without wrapping. Step is how far it moves per output sample.
+        /// From turn on, if there is one, it reads back through the samples before turn. See Wave.Unfold.
+        /// At stop, if there is one, the loop is over, and the samples after it follow. That needs turn, which is also where the loop ends in the file.</summary>
+        public static double At(float[] d, int wrap, int len, double pos, double step, Join join, int turn = int.MaxValue, long stop = long.MaxValue)
         {
             double none;
-            return At(d, null, wrap, len, pos, step, join, out none);
+            return At(d, null, wrap, len, pos, step, join, out none, turn, stop);
         }
 
         /// <summary>The same for both sides of a stereo wave at once, which is quicker than one after the other. The second may be null.</summary>
-        public static double At(float[] d, float[] r, int wrap, int len, double pos, double step, Join join, out double right)
+        public static double At(float[] d, float[] r, int wrap, int len, double pos, double step, Join join, out double right, int turn = int.MaxValue, long stop = long.MaxValue)
         {
             right = 0;
             long i = (long)Math.Floor(pos);
             if (join == Join.Steps)
             {
-                if (r != null) right = Get(r, i, wrap, len);
-                return Get(d, i, wrap, len);
+                if (r != null) right = Get(r, i, wrap, len, turn, stop);
+                return Get(d, i, wrap, len, turn, stop);
             }
             if (join == Join.Straight)
             {
-                double f = pos - i, a = Get(d, i, wrap, len);
-                if (r != null) { double b = Get(r, i, wrap, len); right = b + (Get(r, i + 1, wrap, len) - b) * f; }
-                return a + (Get(d, i + 1, wrap, len) - a) * f;
+                double f = pos - i, a = Get(d, i, wrap, len, turn, stop);
+                if (r != null) { double b = Get(r, i, wrap, len, turn, stop); right = b + (Get(r, i + 1, wrap, len, turn, stop) - b) * f; }
+                return a + (Get(d, i + 1, wrap, len, turn, stop) - a) * f;
             }
             // Windowed sinc. Going up in pitch lowers the cutoff so that overtones do not fold back.
             double cut = step > 1 ? 1 / Math.Min(step, 16) : 1, half = Zero / cut;
             long first = Math.Max(0, (long)Math.Ceiling(pos - half)), last = (long)Math.Floor(pos + half);
             if (len == 0) last = Math.Min(last, wrap - 1);
+            else if (stop < long.MaxValue) last = Math.Min(last, stop + d.Length - turn - 1);
             if (first > last) return 0;
             long at = first < wrap ? first : wrap - len + (first - wrap) % len;
             double sum = 0, other = 0;
@@ -86,8 +92,9 @@ namespace SampCheck
                 if (xi < Zero * Res)
                 {
                     double weight = Table[xi] + (Table[xi + 1] - Table[xi]) * (x - xi);
-                    sum += d[at] * weight;
-                    if (r != null) other += r[at] * weight;
+                    long from = k >= stop ? turn + (k - stop) : at < turn ? at : 2L * turn - 1 - at;
+                    sum += d[from] * weight;
+                    if (r != null) other += r[from] * weight;
                 }
                 if (++at == wrap) at = wrap - len;
             }
@@ -95,17 +102,21 @@ namespace SampCheck
             return sum * cut;
         }
 
-        static double Get(float[] d, long i, int wrap, int len)
+        static double Get(float[] d, long i, int wrap, int len, int turn, long stop)
         {
             if (i < 0) return 0;
+            if (i >= stop) { i = turn + (i - stop); return i < d.Length ? d[i] : 0; }
             if (i >= wrap)
             {
                 if (len == 0) return 0;
                 i = wrap - len + (i - wrap) % len;
             }
-            return d[i];
+            return d[i < turn ? i : 2L * turn - 1 - i];
         }
     }
+
+    /// <summary>Where a note is in the wave, in samples, and how loud it is, from 0 to 1.</summary>
+    public struct Head { public double Pos, Level; }
 
     /// <summary>Plays the selected wave. Every public method is safe to call from any thread.</summary>
     public class Engine
@@ -114,7 +125,9 @@ namespace SampCheck
         {
             public Wave Wave;
             public bool Pedal;
-            public int Wrap, Length;           // the loop, as Reader.At takes it
+            public int Wrap, Length, Turn;     // the loop, as Reader.At takes it
+            public long Stop;                   // where the loop is over
+            public double End;                  // where the sound is over, or infinity
             public int Note, Stage;             // stages: 0 attack, 1 decay, 2 sustain, 3 release
             public double Pos, Ratio, Gain, Phase, Level, From, ReleaseTime;
             public double Hold = -1;           // seconds until a preview lets go, or negative for a played note
@@ -130,6 +143,7 @@ namespace SampCheck
         public readonly Envelope Env = new Envelope();
         public volatile Join Join = Join.Smooth;
         public volatile LoopMode Loop = LoopMode.Section;
+        public volatile LoopWay Way = LoopWay.Saved;
         public volatile float Volume = 0.4f;
 
         public Wave Wave
@@ -140,6 +154,21 @@ namespace SampCheck
 
         public bool IsDown(int note) { return down[note]; }
         public int VoiceCount { get { lock (gate) return voices.Count; } }
+
+        /// <summary>Where each note that is sounding has got to. A looping one stays within its loop.</summary>
+        public List<Head> Heads()
+        {
+            var heads = new List<Head>();
+            lock (gate)
+                foreach (Voice v in voices)
+                {
+                    double at = v.Length > 0 && v.Pos >= v.Wrap ? v.Wrap - v.Length + (v.Pos - v.Wrap) % v.Length : v.Pos;
+                    if (v.Pos >= v.Stop) at = v.Turn + (v.Pos - v.Stop);
+                    else if (at >= v.Turn && v.Length > 0) at = Math.Max(2.0 * v.Turn - v.Wrap, 2.0 * v.Turn - 1 - at);      // on its way back
+                    if (v.Wave == wave && at < wave.Data.Length) heads.Add(new Head { Pos = at, Level = v.Level });
+                }
+            return heads;
+        }
 
         public void NoteOn(int note, double velocity)
         {
@@ -156,18 +185,21 @@ namespace SampCheck
         Voice Start(int note, double velocity)
         {
             if (voices.Count >= MaxVoices) voices.RemoveAt(0);
-            int start, length;
-            wave.LoopRange(Loop, out start, out length);
+            int wrap, length, turn;
+            wave.Unfold(Loop, Way, out wrap, out length, out turn);
+            long stop = wave.LoopStop(Loop, Way);
             var v = new Voice
             {
-                Wave = wave, Wrap = length > 0 ? start + length : wave.Data.Length, Length = length, Note = note, Gain = velocity * velocity,
+                Wave = wave, Wrap = wrap, Length = length, Turn = turn, Stop = stop,
+                End = length == 0 ? wave.Data.Length : stop == long.MaxValue ? double.PositiveInfinity : (double)stop + wave.Data.Length - turn,
+                Note = note, Gain = velocity * velocity,
                 Ratio = wave.Rate * Math.Pow(2, (note - wave.Root) / 12)
             };
             voices.Add(v);
             return v;
         }
 
-        /// <summary>Plays the wave at its root note, with no key held. A loop lets go after the given time at full level, though a whole file is heard at least once. Anything else plays out. A played note ends it.</summary>
+        /// <summary>Plays the wave at its root note, with no key held. A loop lets go after the given time at full level, though a whole file is heard at least once. Anything that ends by itself plays out, unless its loop would take over a minute. A played note ends it.</summary>
         public void Preview(double seconds)
         {
             lock (gate)
@@ -175,7 +207,7 @@ namespace SampCheck
                 if (wave == null) return;
                 foreach (Voice v in voices) if (v.Hold >= 0) Release(v, 0.005);
                 Voice p = Start((int)Math.Round(wave.Root), 1);
-                p.Hold = p.Length == 0 ? double.MaxValue : Loop == LoopMode.Whole ? Math.Max(seconds, (double)p.Length / wave.Rate) : seconds;
+                p.Hold = p.Length == 0 || p.End <= 60.0 * wave.Rate ? double.MaxValue : Loop == LoopMode.Whole ? Math.Max(seconds, (double)p.Length / wave.Rate) : seconds;
             }
         }
 
@@ -232,8 +264,8 @@ namespace SampCheck
                     for (int i = 0; i < frames; i++)
                     {
                         if (v.Hold >= 0 && v.Stage > 0 && v.Stage < 3 && (v.Hold -= 1.0 / rate) <= 0) { Release(v, -1); v.Hold = 0; }
-                        if (!Advance(v, rate) || (v.Length == 0 && v.Pos > v.Wave.Data.Length + 16)) { alive = false; break; }
-                        double right, left = Reader.At(v.Wave.Data, v.Wave.Right, v.Wrap, v.Length, v.Pos, step, join, out right), gain = v.Level * v.Gain * volume;
+                        if (!Advance(v, rate) || v.Pos > v.End + 16) { alive = false; break; }
+                        double right, left = Reader.At(v.Wave.Data, v.Wave.Right, v.Wrap, v.Length, v.Pos, step, join, out right, v.Turn, v.Stop), gain = v.Level * v.Gain * volume;
                         output[i * 2] += (float)(left * gain);
                         output[i * 2 + 1] += (float)((v.Wave.Right == null ? left : right) * gain);
                         v.Pos += step;

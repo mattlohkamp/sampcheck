@@ -53,14 +53,62 @@ namespace SampCheck
     /// <summary>Draws the wave the way the chosen playback mode would join its samples.</summary>
     public class WaveView : Canvas
     {
-        Wave wave; Join join; bool loopOnly; LoopMode mode;
+        Wave wave; Join join; bool loopOnly; LoopMode mode; LoopWay way;
         public string Message = "Pick a sound file on the left";
 
-        public void Show(Wave w, Join j, bool loop, LoopMode m) { wave = w; mode = m; join = j; loopOnly = loop; Invalidate(); }
+        public void Show(Wave w, Join j, bool loop, LoopMode m, LoopWay l = LoopWay.Saved) { wave = w; mode = m; way = l; join = j; loopOnly = loop; Forget(); Invalidate(); }
+
+        // The wave is drawn once and kept, because the playheads move over it many times a second.
+        Bitmap picture;
+        double first, perPixel;     // the sample at the left edge, and how many there are to a pixel
+        List<Head> heads = new List<Head>();
+
+        void Forget() { if (picture != null) picture.Dispose(); picture = null; }
+        protected override void Dispose(bool disposing) { if (disposing) Forget(); base.Dispose(disposing); }
+
+        float HeadX(Head h) { return (float)((h.Pos - first) / perPixel); }
+
+        /// <summary>Moves the playheads, repainting only where they were and are.</summary>
+        public void ShowHeads(List<Head> now)
+        {
+            if (now.Count == 0 && heads.Count == 0) return;
+            InvalidateHeads();
+            heads = now;
+            InvalidateHeads();
+        }
+
+        void InvalidateHeads()
+        {
+            if (picture == null) return;
+            int wide = (int)Math.Ceiling(2 * Px) + 2;
+            foreach (Head h in heads)
+            {
+                float x = HeadX(h);
+                if (x >= 0 && x < ClientSize.Width) Invalidate(new Rectangle((int)x - wide, 0, 2 * wide, ClientSize.Height));
+            }
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Graphics g = e.Graphics;
+            if (wave == null || ClientSize.Width == 0 || ClientSize.Height == 0) { Draw(e.Graphics); return; }
+            if (picture == null || picture.Size != ClientSize)
+            {
+                Forget();
+                picture = new Bitmap(ClientSize.Width, ClientSize.Height, e.Graphics);
+                using (Graphics g = Graphics.FromImage(picture)) { g.Clear(BackColor); Draw(g); }
+            }
+            e.Graphics.DrawImage(picture, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel);
+            foreach (Head h in heads)
+            {
+                float x = HeadX(h);
+                // Fades with the note, but never so far that it can't be seen.
+                if (x >= 0 && x < ClientSize.Width)
+                    using (var pen = new Pen(Color.FromArgb(90 + (int)(165 * Math.Max(0, Math.Min(1, h.Level))), Color.White), 1.5f * Px)) e.Graphics.DrawLine(pen, x, 0, x, ClientSize.Height);
+            }
+        }
+
+        void Draw(Graphics g)
+        {
             int width = ClientSize.Width, height = ClientSize.Height;
             if (wave == null)
             {
@@ -69,13 +117,22 @@ namespace SampCheck
             }
             // With looping off, a stored loop is still shown.
             int loopStart, loopLength;
-            wave.LoopRange(mode == LoopMode.Whole ? mode : LoopMode.Section, out loopStart, out loopLength);
+            LoopMode shown = mode == LoopMode.Whole ? mode : LoopMode.Section;
+            wave.LoopRange(shown, out loopStart, out loopLength);
             bool loopView = loopOnly && loopLength > 0;
             int start = loopView ? loopStart : 0, count = loopView ? loopLength : wave.Data.Length;
             double per = (double)count / Math.Max(1, width);
+            first = start; perPixel = per;
             // Show a loop as it sounds once it is going round, not its first pass.
             bool cyclic = loopLength > 0 && start == loopStart && count == loopLength;
-            double offset = cyclic ? loopLength * Math.Ceiling(32.0 / loopLength) : 0;
+            // Ping-pong meets itself at the ends. Forward and backward both join one end to the other, so they look the same.
+            int wrap = start + count, repeat = 0, turn = wrap;
+            if (cyclic)
+            {
+                wave.Unfold(shown, way, out wrap, out repeat, out turn);
+                if (repeat == count) wrap = turn;
+            }
+            double offset = cyclic ? repeat * Math.Ceiling(32.0 / repeat) : 0;
 
             // Stereo gets two lanes, left above right, at the same scale.
             float[][] sides = wave.Right == null ? new[] { wave.Data } : new[] { wave.Data, wave.Right };
@@ -94,7 +151,7 @@ namespace SampCheck
                         for (int i = a; i < b; i++) { double v = data[i]; if (v < lo[x]) lo[x] = v; if (v > hi[x]) hi[x] = v; }
                         if (a >= b) lo[x] = hi[x] = 0;
                     }
-                    else lo[x] = hi[x] = Reader.At(data, start + count, cyclic ? count : 0, start + x * per + offset, 1, join);
+                    else lo[x] = hi[x] = Reader.At(data, wrap, repeat, start + x * per + offset, 1, join, turn);
                     top = Math.Max(top, Math.Max(Math.Abs(lo[x]), Math.Abs(hi[x])));
                 }
             }

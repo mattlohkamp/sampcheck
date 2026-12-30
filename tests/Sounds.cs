@@ -44,7 +44,7 @@ static class Sounds
     public static double[] Fill(int n, Func<int, double> f) { var d = new double[n]; for (int i = 0; i < n; i++) d[i] = f(i); return d; }
 
     /// <summary>Samples are interleaved. A negative loop start leaves out the smpl chunk.</summary>
-    public static void Write(string path, int rate, int channels, int bits, bool isFloat, double[] samples, int loopStart, int loopEnd)
+    public static void Write(string path, int rate, int channels, int bits, bool isFloat, double[] samples, int loopStart, int loopEnd, int type = 0, int count = 0)
     {
         int size = samples.Length * bits / 8;
         using (var w = new BinaryWriter(File.Create(path)))
@@ -57,7 +57,7 @@ static class Sounds
             if (loopStart >= 0)
             {
                 w.Write(Encoding.ASCII.GetBytes("smpl")); w.Write(60);
-                foreach (int v in new[] { 0, 0, 1000000000 / rate, 60, 0, 0, 0, 1, 0, 0, 0, loopStart, loopEnd, 0, 0 }) w.Write(v);
+                foreach (int v in new[] { 0, 0, 1000000000 / rate, 60, 0, 0, 0, 1, 0, 0, type, loopStart, loopEnd, 0, count }) w.Write(v);
             }
             w.Write(Encoding.ASCII.GetBytes("data")); w.Write(size);
             foreach (double s in samples)

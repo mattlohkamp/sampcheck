@@ -10,7 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SampCheck")]
-[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 // Windows' own DLLs come only from Windows' own folder, never from beside the app, which may be somewhere like Downloads.
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
@@ -34,7 +34,7 @@ namespace SampCheck
         readonly MidiIn midi;
         readonly Dictionary<Keys, int> held = new Dictionary<Keys, int>();
         readonly List<Slider> sliders = new List<Slider>();
-        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 30 };
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 15 };
         readonly string settingsPath = SettingsPath();
 
         readonly TextBox pathBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
@@ -47,12 +47,12 @@ namespace SampCheck
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, LinkColor = Theme.Env, ActiveLinkColor = Color.White, Margin = new Padding(12, 0, 6, 0) };
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
-        readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file");
+        readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file"), wayBox = Combo(95, "As saved", "Forward", "Ping-pong", "Backward");
         readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), octaveBox = Combo(50, "-5", "-4", "-3", "-2", "-1", "0", "+1", "+2", "+3", "+4", "+5");
         readonly CheckBox curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
         readonly Label channelLabel = Text_("Channel");
         readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
-        readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
+        readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 100, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
         string lastFile = "", error = "", wantedDevice = "";
         bool loading = true;
         const double PreviewTime = 2;
@@ -67,9 +67,13 @@ namespace SampCheck
         static void Main(string[] args)
         {
             SetDefaultDllDirectories(0x800);        // the same for the DLLs that .NET and Windows load by themselves
+            // Windows keeps the current folder in use, and "SampCheck Here" starts the app in the folder it opens. So move out of it.
+            string open = args.Length > 0 ? args[0] : null;
+            try { if (open != null) open = Path.GetFullPath(open); } catch (Exception) { }      // the list says what is wrong with it
+            Environment.CurrentDirectory = Environment.SystemDirectory;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm(args.Length > 0 ? args[0] : null));
+            Application.Run(new MainForm(open));
         }
 
         MainForm(string open)
@@ -187,7 +191,7 @@ namespace SampCheck
             for (int i = 1; i <= 16; i++) channelBox.Items.Add(i.ToString());
             right.Controls.Add(header, 0, 0);
             right.Controls.Add(waveRow, 0, 1);
-            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, previewCheck, Text_("Volume"), volume), 0, 2);
+            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, wayBox, previewCheck, Text_("Volume"), volume), 0, 2);
             right.Controls.Add(envView, 0, 3);
             right.Controls.Add(env, 0, 4);
             // What is right of the line works for the computer keyboard too. The device list gives way when the window is narrow.
@@ -260,6 +264,7 @@ namespace SampCheck
         void Wire()
         {
             tree.FilePicked += LoadFile;
+            tree.FileChanged += path => { bool was = quiet; quiet = true; LoadFile(path); quiet = was; };       // nobody picked it, so it is not played
             tree.Keys = this;
             updateLink.LinkClicked += delegate { ShowUpdateDialog(); };
             tree.Failed += message => error = message;
@@ -267,6 +272,7 @@ namespace SampCheck
             {
                 if (lastFile == from) { lastFile = to; title.Text = Path.GetFileName(to); }
                 else if (lastFile.StartsWith(from + "\\")) lastFile = to + lastFile.Substring(from.Length);
+                if (lastFile != "") tree.Watch(lastFile);
                 if (tree.SelectedNode != null && tree.SelectedNode.Tag is string) pathBox.Text = (string)tree.SelectedNode.Tag;
             };
             tree.AfterSelect += delegate { var p = tree.SelectedNode.Tag as string; if (p != null) pathBox.Text = p; };
@@ -275,9 +281,9 @@ namespace SampCheck
             envView.Edited += delegate { ShowEnvelope(); };
             EventHandler apply = delegate { Apply(); };
             joinBox.SelectedIndexChanged += apply; viewBox.SelectedIndexChanged += apply; channelBox.SelectedIndexChanged += apply;
-            loopBox.SelectedIndexChanged += apply;
+            loopBox.SelectedIndexChanged += apply; wayBox.SelectedIndexChanged += apply;
             // Back to the list, so that the arrow keys go on browsing.
-            foreach (ComboBox c in new[] { joinBox, viewBox, loopBox, octaveBox }) c.DropDownClosed += delegate { tree.Focus(); };
+            foreach (ComboBox c in new[] { joinBox, viewBox, loopBox, wayBox, octaveBox }) c.DropDownClosed += delegate { tree.Focus(); };
             curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
             octaveBox.SelectedIndexChanged += apply;
             transposeBox.ValueChanged += apply; volume.ValueChanged += apply;
@@ -286,6 +292,7 @@ namespace SampCheck
             timer.Tick += delegate
             {
                 piano.Poll();
+                waveView.ShowHeads(engine.Heads());
                 if (waiting && Environment.TickCount - pickedAt > 150 && engine.Wave == null) { waiting = false; info.Text = ""; waveView.Message = "Loading..."; ShowWave(); }
                 string s = error != "" ? error : audio.Status + (midi.Last == "" ? "" : "     MIDI: " + midi.Last);
                 if (status.Text != s) status.Text = s;
@@ -399,6 +406,7 @@ namespace SampCheck
         void LoadFile(string path)
         {
             lastFile = path;
+            tree.Watch(path);
             title.Text = Path.GetFileName(path);
             held.Clear();
             engine.Wave = null;
@@ -454,13 +462,15 @@ namespace SampCheck
             ShowWave();
         }
 
-        void ShowWave() { waveView.Show(engine.Wave, engine.Join, viewBox.SelectedIndex == 1, engine.Loop); }
+        void ShowWave() { waveView.Show(engine.Wave, engine.Join, viewBox.SelectedIndex == 1, engine.Loop, engine.Way); }
 
         void Apply()
         {
             if (loading) return;
             engine.Join = (Join)joinBox.SelectedIndex;
             engine.Loop = (LoopMode)loopBox.SelectedIndex;
+            engine.Way = (LoopWay)wayBox.SelectedIndex;
+            wayBox.Enabled = engine.Loop != LoopMode.Off;
             engine.Env.Curved = curveCheck.Checked;
             engine.Volume = (float)Math.Pow(volume.Value / 100.0, 2);
             int channel = channelBox.SelectedIndex, was = shift;
@@ -585,6 +595,7 @@ namespace SampCheck
             volume.Value = (int)Num(s, "volume", 60, 0, 100);
             octaveBox.SelectedIndex = 5 + (int)Num(s, "octave", 0, -5, 5);
             loopBox.SelectedIndex = (int)Num(s, "loop", 1, 0, 2);
+            wayBox.SelectedIndex = (int)Num(s, "looptype", 0, 0, 3);
             previewCheck.Checked = Num(s, "preview", 1, 0, 1) == 1;
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
@@ -614,7 +625,7 @@ namespace SampCheck
             Action<string, object> put = (k, v) => lines.Add(k + "=" + Convert.ToString(v, CultureInfo.InvariantCulture));
             put("path", File.Exists(lastFile) ? lastFile : pathBox.Text);
             put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
-            put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopBox.SelectedIndex);
+            put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopBox.SelectedIndex); put("looptype", wayBox.SelectedIndex);
             put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octaveBox.SelectedIndex - 5);
             put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("editing", tree.Editable ? 1 : 0);

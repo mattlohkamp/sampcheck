@@ -8,14 +8,16 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
 ![A folder tree of samples, with marks on the files that have a root note or a loop](docs/files.png)
 
-- SampCheck uses the loop points and root note saved in your samples (or loops the whole file)
+- SampCheck uses the loop points and root note saved in your samples (or loops the whole file). Forward, ping-pong and backward loops all play the way they're meant to, or you can try a different one.
 
   ![A waveform with its loop highlighted, next to the file's details](docs/waveform.png)
 
+- Watch the playhead run through the waveform and spin around the loop.
 - You can click and drag a standard ADSR envelope or tweak the values manually.
 
   ![An ADSR envelope with draggable points, and sliders below it](docs/envelope.png)
 
+- Bounce or drop new files into an open folder and they just show up in the list.
 - Right-click any folder in Windows and pick "SampCheck Here" to start listening.
 - Available as a normal install, or a portable version.
 - Supports WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.

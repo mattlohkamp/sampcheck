@@ -13,6 +13,8 @@ namespace SampCheck
         public float[] Right;           // null unless the file is stereo
         public int Rate;
         public int LoopStart = -1, LoopEnd = -1;   // LoopEnd is inclusive, as in the file
+        public LoopWay Way = LoopWay.Forward;      // what the file says its loop does
+        public uint LoopCount;          // how many times the file says to play it, or 0 for forever
         public double Root = 60;        // MIDI note, with fraction
         string savedRoot = "not stored, using C4";
         double saved = -1, detected = -1;       // MIDI notes, or -1
@@ -34,6 +36,32 @@ namespace SampCheck
             length = mode == LoopMode.Whole ? Data.Length : mode == LoopMode.Section && HasLoop ? LoopLength : 0;
         }
 
+        /// <summary>
+        /// The same as Reader.At takes it, for a loop that goes any way. A way back is treated as more samples after the loop, which mirror it:
+        /// ping-pong repeats both, and backward only the mirrored part. Turn is where they start.
+        /// </summary>
+        public void Unfold(LoopMode mode, LoopWay way, out int wrap, out int length, out int turn)
+        {
+            int start;
+            LoopRange(mode, out start, out length);
+            turn = wrap = length > 0 ? start + length : Data.Length;
+            if (way == LoopWay.Saved) way = mode == LoopMode.Section ? Way : LoopWay.Forward;       // the file only speaks for its own loop
+            if (length == 0 || way == LoopWay.Forward) return;
+            wrap += length;
+            if (way == LoopWay.PingPong) length *= 2;
+        }
+
+        /// <summary>
+        /// Where a loop with a play count is over, on the scale of Unfold, or long.MaxValue if it goes on forever. The first time through counts,
+        /// so a count of 1 repeats nothing. For ping-pong, each further time is back and forth again, so that it ends going on to the rest of the file.
+        /// Choosing a way by hand loops forever.
+        /// </summary>
+        public long LoopStop(LoopMode mode, LoopWay way)
+        {
+            if (mode != LoopMode.Section || way != LoopWay.Saved || !HasLoop || LoopCount == 0) return long.MaxValue;
+            return LoopEnd + 1 + (LoopCount - 1L) * LoopLength * (Way == LoopWay.PingPong ? 2 : 1);
+        }
+
         void Add(string name, string value) { Info.Add(new KeyValuePair<string, string>(name, value)); }
 
         static readonly string[] Names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -46,7 +74,7 @@ namespace SampCheck
         public static Wave Load(string path, Func<bool> cancelled = null)
         {
             if (new FileInfo(path).Length > 200L * 1024 * 1024) throw new InvalidDataException("File is over 200 MB.");
-            byte[] b = File.ReadAllBytes(path);
+            byte[] b = ReadAll(path);
             var w = new Wave { Path = path };
             if (b.Length >= 12 && Tag(b, 0) == "RIFF" && Tag(b, 8) == "WAVE") w.ReadWav(b);
             else if (b.Length >= 12 && Tag(b, 0) == "FORM") Aiff.Read(w, b);
@@ -55,12 +83,25 @@ namespace SampCheck
             else
             {
                 int channels;
-                w.Data = MediaFile.Decode(path, cancelled, out w.Right, out w.Rate, out channels);
+                w.Data = MediaFile.Decode(b, path, cancelled, out w.Right, out w.Rate, out channels);
                 w.Describe(b.Length, System.IO.Path.GetExtension(path).TrimStart('.').ToUpperInvariant(), channels);
                 w.NoRoot(); w.NoLoop();
             }
             w.FindPitch();
             return w;
+        }
+
+        // Lets other programs go on writing, renaming or deleting the file meanwhile, which File.ReadAllBytes would not.
+        static byte[] ReadAll(string path)
+        {
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                var b = new byte[f.Length];
+                int got = 0, r;
+                while (got < b.Length && (r = f.Read(b, got, b.Length - got)) > 0) got += r;
+                if (got < b.Length) Array.Resize(ref b, got);
+                return b;
+            }
         }
 
         /// <summary>Works out the note of a short loop, or of a short file that repeats evenly.</summary>
@@ -70,6 +111,13 @@ namespace SampCheck
             if (length > Pitch.Longest) return;
             var part = new float[length];
             for (int i = 0; i < length; i++) part[i] = Right == null ? Data[start + i] : (Data[start + i] + Right[start + i]) / 2;
+            if (HasLoop && Way == LoopWay.PingPong)     // what repeats is the way there and back
+            {
+                Array.Resize(ref part, length * 2);
+                Array.Copy(part, 0, part, length, length);
+                Array.Reverse(part, length, length);
+                length *= 2;
+            }
             double hz = Pitch.Detect(part, 0, length, Rate, HasLoop);
             if (hz > 0) detected = 69 + 12 * Math.Log(hz / 440, 2);
             ChooseRoot(false);
@@ -217,8 +265,10 @@ namespace SampCheck
             if (start < 0 || start > end || start >= n) { Add("Loop", "invalid (" + start + " to " + end + ")"); return; }
             LoopStart = (int)start;
             LoopEnd = (int)Math.Min(end, n - 1);
-            Add("Loop", LoopStart.ToString("N0") + " to " + LoopEnd.ToString("N0") + (count == 0 ? ", forever" : ", " + count + " times (played forever)"));
-            if (type != 0) Add("Loop type", (type == 1 ? "ping-pong" : type == 2 ? "backward" : "type " + type) + " (played forward)");
+            Add("Loop", LoopStart.ToString("N0") + " to " + LoopEnd.ToString("N0") + (count == 0 ? ", forever" : count == 1 ? ", once" : ", " + count.ToString("N0") + " times"));
+            LoopCount = count;
+            Way = type == 1 ? LoopWay.PingPong : type == 2 ? LoopWay.Backward : LoopWay.Forward;
+            Add("Loop type", type == 0 ? "forward" : type == 1 ? "ping-pong" : type == 2 ? "backward" : "unknown (" + type + "), played forward");
             if (loops > 1) Add("Loops stored", loops + " (using the first)");
             Add("Loop length", LoopLength.ToString("N0") + " samples");
         }

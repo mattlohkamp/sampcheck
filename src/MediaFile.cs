@@ -19,6 +19,15 @@ namespace SampCheck
             void SetGUID(ref Guid key, ref Guid value);
         }
 
+        [ComImport, Guid("2CD2D921-C447-44A7-A13C-4ADABFC247E3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFAttributes
+        {
+            void GetItem(); void GetItemType(); void CompareItem(); void Compare(); void GetUINT32(); void GetUINT64(); void GetDouble(); void GetGUID();
+            void GetStringLength(); void GetString(); void GetAllocatedString(); void GetBlobSize(); void GetBlob(); void GetAllocatedBlob(); void GetUnknown();
+            void SetItem(); void DeleteItem(); void DeleteAllItems(); void SetUINT32(); void SetUINT64(); void SetDouble(); void SetGUID();
+            void SetString(ref Guid key, [MarshalAs(UnmanagedType.LPWStr)] string value);
+        }
+
         [ComImport, Guid("70AE66F2-C809-4E4F-8915-BDCB406B7993"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IMFSourceReader
         {
@@ -52,22 +61,30 @@ namespace SampCheck
 
         [DllImport("mfplat.dll", PreserveSig = false)] static extern void MFStartup(int version, int flags);
         [DllImport("mfplat.dll", PreserveSig = false)] static extern void MFCreateMediaType(out IMFMediaType type);
-        [DllImport("mfreadwrite.dll", PreserveSig = false, CharSet = CharSet.Unicode)] static extern void MFCreateSourceReaderFromURL(string url, IntPtr attributes, out IMFSourceReader reader);
+        [DllImport("mfplat.dll", PreserveSig = false)] static extern void MFCreateMFByteStreamOnStream(IntPtr stream, [MarshalAs(UnmanagedType.IUnknown)] out object bytes);
+        [DllImport("mfreadwrite.dll", PreserveSig = false)] static extern void MFCreateSourceReaderFromByteStream([MarshalAs(UnmanagedType.IUnknown)] object bytes, IntPtr attributes, out IMFSourceReader reader);
+        [DllImport("shlwapi.dll")] static extern IntPtr SHCreateMemStream(byte[] data, int length);
 
         static readonly object gate = new object();
         static bool started;
 
         const uint AllStreams = 0xFFFFFFFE, FirstAudio = 0xFFFFFFFD;
 
-        /// <summary>Returns the left side of a stereo file and gives its right side too. Anything else comes back mixed to mono, and right is null.</summary>
-        public static unsafe float[] Decode(string path, Func<bool> cancelled, out float[] right, out int rate, out int channels)
+        /// <summary>Decodes a file that has been read already, because Windows would keep the file itself in use. The path is only a hint of the format.
+        /// Returns the left side of a stereo file and gives its right side too. Anything else comes back mixed to mono, and right is null.</summary>
+        public static unsafe float[] Decode(byte[] file, string path, Func<bool> cancelled, out float[] right, out int rate, out int channels)
         {
-            IMFSourceReader reader = null;
+            IMFSourceReader reader = null; object bytes = null; IntPtr stream = IntPtr.Zero;
             right = null;
             try
             {
                 lock (gate) if (!started) { MFStartup(0x20070, 0); started = true; }
-                MFCreateSourceReaderFromURL(path, IntPtr.Zero, out reader);
+                stream = SHCreateMemStream(file, file.Length);
+                if (stream == IntPtr.Zero) throw new OutOfMemoryException();
+                MFCreateMFByteStreamOnStream(stream, out bytes);
+                Guid name = new Guid("FC358288-3CB6-460C-A424-B6681260375A");
+                ((IMFAttributes)bytes).SetString(ref name, path);
+                MFCreateSourceReaderFromByteStream(bytes, IntPtr.Zero, out reader);
                 Guid major = new Guid("48EBA18E-F8C9-4687-BF11-0A74C9F96A8F"), sub = new Guid("F7E34C9A-42E8-4714-B74B-CB29D72C35E5"),
                     audio = new Guid("73647561-0000-0010-8000-00AA00389B71"), pcmFloat = new Guid("00000003-0000-0010-8000-00AA00389B71"),
                     channelKey = new Guid("37E48BF5-645E-4C5B-89DE-ADA9E29B696A"), rateKey = new Guid("5FAEEAE7-0290-4C31-9E8A-C534F68D9DBA");
@@ -132,7 +149,12 @@ namespace SampCheck
             {
                 throw new InvalidDataException("Windows can't decode this file (0x" + e.ErrorCode.ToString("X8") + "). It may be damaged or not really audio.");
             }
-            finally { if (reader != null) Marshal.ReleaseComObject(reader); }
+            finally
+            {
+                if (reader != null) Marshal.ReleaseComObject(reader);
+                if (bytes != null) Marshal.ReleaseComObject(bytes);
+                if (stream != IntPtr.Zero) Marshal.Release(stream);
+            }
         }
     }
 }

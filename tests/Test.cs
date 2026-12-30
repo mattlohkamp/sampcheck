@@ -56,6 +56,9 @@ class T {
     Ok(ai.Data.Length==2000&&ai.Rate==44100&&off<1e-4&&ai.LoopStart==300&&ai.LoopEnd==1500&&ai.Root==57.25,"AIFF sound, loop and root note");
     Func<string,string> mk=n=>{var m=Marks.Read(Path.Combine(d,n));return m.Root+(m.Loop?" loop":"");};Sounds.Write(Path.Combine(d,"plain.wav"),44100,1,16,false,new double[9],-1,-1);
     Ok(mk("attack-loop.wav")=="60 loop"&&mk("loop.aiff")=="57 loop"&&mk("tone.ogg")=="-1 loop"&&mk("tone.flac")=="-1"&&mk("plain.wav")=="-1","root note and loop marks");
+    foreach(var n in new[]{"tone.flac","tone.ogg","attack-loop.wav"}){string p=Path.Combine(d,"busy-"+n);File.Copy(Path.Combine(d,n),p,true);bool free=true;int looks=0;
+      using(new FileStream(p,FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite|FileShare.Delete))Ok(Wave.Load(p).Data.Length>0,n+" loads while another program has it open for writing");
+      Wave.Load(p,()=>{looks++;try{using(new FileStream(p,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}}catch(IOException){free=false;}return false;});Ok(free&&(looks>0||n.EndsWith("wav")),n+" is not in use while it is decoded");File.Delete(p);}
     bool quit=false;try{Wave.Load(Path.Combine(d,"tone.ogg"),()=>true);}catch(OperationCanceledException){quit=true;}Ok(quit,"loading can be abandoned");
     }
     if(part=="explorer"){
@@ -112,6 +115,43 @@ class T {
     en.Loop=LoopMode.Whole;en.NoteOn(60,1);Run(en,R*2,R);Ok(en.VoiceCount==1,"a whole file can loop");en.AllOff();Run(en,R/10,R);
     var ramp=new Wave{Rate=R,Data=new float[]{0,1,2,3}};int st,ln;ramp.LoopRange(LoopMode.Whole,out st,out ln);Ok(st==0&&ln==4&&Reader.At(ramp.Data,4,4,9,1,Join.Steps)==1&&Reader.At(ramp.Data,4,4,7.5,1,Join.Straight)==1.5,"and joins its end to its start");
     en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));en.Preview(.1);Run(en,(int)(R*.35),R);Ok(en.VoiceCount==1,"previewed whole");Run(en,R/2,R);Ok(en.VoiceCount==0,"at least once, then lets go");
+    }
+    if(part=="ways"){
+    var four=new Wave{Rate=R,Data=new float[]{0,1,2,3,9},LoopStart=1,LoopEnd=3};int wr,le,tu;
+    Func<LoopMode,LoopWay,string> seq=(lm,lw)=>{four.Unfold(lm,lw,out wr,out le,out tu);string q="";for(int i=0;i<14;i++)q+=Reader.At(four.Data,wr,le,i,1,Join.Steps,tu);return q;};
+    Ok(seq(LoopMode.Section,LoopWay.Forward)=="01231231231231","forward goes round");Ok(seq(LoopMode.Section,LoopWay.PingPong)=="01233211233211","ping-pong goes back and forth");Ok(seq(LoopMode.Section,LoopWay.Backward)=="01233213213213","backward reaches the end, then repeats in reverse");
+    Ok(seq(LoopMode.Section,LoopWay.Saved)==seq(LoopMode.Section,LoopWay.Forward)&&seq(LoopMode.Whole,LoopWay.PingPong)=="01239932100123"&&seq(LoopMode.Off,LoopWay.PingPong)=="01239000000000","also for a whole file, and not at all with looping off");
+    // the same as if the way back were written out in the file
+    var nr=new Random(5);int L0=700,L1=1099;var side=new float[2][];var full=new float[2][];for(int c=0;c<2;c++){side[c]=new float[1300];for(int i=0;i<1300;i++)side[c][i]=(float)(nr.NextDouble()*2-1);full[c]=new float[L1+1+400];Array.Copy(side[c],full[c],L1+1);for(int i=0;i<400;i++)full[c][L1+1+i]=side[c][L1-i];}
+    var ns=new Wave{Rate=R,Data=side[0],Right=side[1],LoopStart=L0,LoopEnd=L1};
+    foreach(LoopWay lw in new[]{LoopWay.PingPong,LoopWay.Backward}){ns.Unfold(LoopMode.Section,lw,out wr,out le,out tu);bool eq=true;foreach(Join join in new[]{Join.Smooth,Join.Straight,Join.Steps})foreach(double st2 in new[]{.7,3.3})for(double q=0;q<5000;q+=7.37){double r1,r2,l1=Reader.At(ns.Data,ns.Right,wr,le,q,st2,join,out r1,tu),l2=Reader.At(full[0],full[1],1500,lw==LoopWay.PingPong?800:400,q,st2,join,out r2);eq&=l1==l2&&r1==r2;}Ok(eq,lw+": every way of joining samples is exact, in stereo");}
+    // read from a file, and played
+    foreach(int ty in new[]{0,1,2,7}){string wp=Path.Combine(d,"way.wav");Sounds.Write(wp,48000,1,16,false,Sounds.Fill(6000,i=>Math.Sin(i/20.0)),2000,4999,ty);var ww=Wave.Load(wp);Ok(ww.Way==(ty==1?LoopWay.PingPong:ty==2?LoopWay.Backward:LoopWay.Forward),"loop type "+ty+" is read: "+ww.Info.Find(i=>i.Key=="Loop type").Value);
+      en=new Engine();en.Env.A=0;en.Env.D=0;en.Env.S=1;en.Wave=ww;en.NoteOn(60,1);Run(en,5100,R);int up=0,back=0;bool within=true;double was=en.Heads()[0].Pos;for(int i=0;i<900;i++){Run(en,50,R);double q=en.Heads()[0].Pos;within&=q>=2000&&q<=5000;if(Math.Abs(q-was)<=50.5){if(q>was)up++;else back++;}was=q;}
+      Ok(within&&(ty==1?up>400&&back>400:ty==2?up==0&&back>850:back==0&&up>850),"its playhead goes the same way");}
+    en=new Engine();en.Env.S=1;en.Wave=new Wave{Rate=R,Data=new float[]{.5f},LoopStart=0,LoopEnd=0};foreach(LoopWay lw in Enum.GetValues(typeof(LoopWay))){en.Way=lw;en.NoteOn(100,1);Run(en,R/10,R);}Ok(en.VoiceCount>0,"a loop of one sample is fine");
+    // play counts: 0 1 2 3 9 with a loop from 1 to 3
+    Func<LoopWay,uint,LoopWay,string> times=(saved,n,pick)=>{four.Way=saved;four.LoopCount=n;four.Unfold(LoopMode.Section,pick,out wr,out le,out tu);string q="";long over=four.LoopStop(LoopMode.Section,pick);for(int i=0;i<14;i++)q+=Reader.At(four.Data,wr,le,i,1,Join.Steps,tu,over);return q;};
+    Ok(times(LoopWay.Forward,3,LoopWay.Saved)=="01231231239000","three times forward, then the rest");Ok(times(LoopWay.PingPong,2,LoopWay.Saved)=="01233211239000","twice ping-pong, then the rest");Ok(times(LoopWay.Backward,3,LoopWay.Saved)=="01233213219000","three times with the repeats backward, then the rest");
+    bool once=true;foreach(LoopWay lw in new[]{LoopWay.Forward,LoopWay.PingPong,LoopWay.Backward})once&=times(lw,1,LoopWay.Saved)=="01239000000000";Ok(once,"once repeats nothing, whichever way");
+    Ok(times(LoopWay.Forward,3,LoopWay.Forward)=="01231231231231"&&four.LoopStop(LoopMode.Whole,LoopWay.Saved)==long.MaxValue&&times(LoopWay.PingPong,uint.MaxValue,LoopWay.Saved)=="01233211233211","choosing the type loops forever");
+    foreach(LoopWay lw in new[]{LoopWay.Forward,LoopWay.PingPong,LoopWay.Backward}){ns.Way=lw;ns.LoopCount=3;ns.Unfold(LoopMode.Section,LoopWay.Saved,out wr,out le,out tu);long over=ns.LoopStop(LoopMode.Section,LoopWay.Saved);
+      var flat=new float[2][];for(int c=0;c<2;c++){var l=new System.Collections.Generic.List<float>();Action<bool> add=rev=>{for(int i=0;i<400;i++)l.Add(side[c][rev?L1-i:L0+i]);};for(int i=0;i<L0;i++)l.Add(side[c][i]);add(false);for(int i=0;i<2;i++){if(lw!=LoopWay.Forward)add(true);if(lw!=LoopWay.Backward)add(false);}for(int i=L1+1;i<1300;i++)l.Add(side[c][i]);flat[c]=l.ToArray();}
+      bool eq=true;foreach(Join join in new[]{Join.Smooth,Join.Straight,Join.Steps})foreach(double st2 in new[]{.7,3.3})for(double q=0;q<flat[0].Length+40;q+=3.37){double r1,r2,l1=Reader.At(ns.Data,ns.Right,wr,le,q,st2,join,out r1,tu,over),l2=Reader.At(flat[0],flat[1],flat[0].Length,0,q,st2,join,out r2);eq&=l1==l2&&r1==r2;}Ok(eq,lw+" with a count: exact into the rest of the file");}
+    string cp=Path.Combine(d,"count.wav");Sounds.Write(cp,48000,1,16,false,Sounds.Fill(6000,i=>Math.Sin(i/20.0)),2000,4999,0,4);var cw=Wave.Load(cp);Ok(cw.LoopCount==4&&cw.Info.Find(i=>i.Key=="Loop").Value.EndsWith(", 4 times"),"a count is read from a file: "+cw.Info.Find(i=>i.Key=="Loop").Value);
+    foreach(bool pre in new[]{false,true}){en=new Engine();en.Env.A=0;en.Env.D=0;en.Env.S=1;en.Wave=cw;if(pre)en.Preview(.05);else en.NoteOn(60,1);Run(en,14500,R);var ch=en.Heads();bool tail=ch.Count==1&&Math.Abs(ch[0].Pos-5500)<2;Run(en,1000,R);Ok(tail&&en.VoiceCount==0,(pre?"previewed":"played")+", it goes on into the rest and ends");}
+    cw.LoopCount=1000000;en=new Engine();en.Env.A=0;en.Env.R=.01;en.Wave=cw;en.Preview(.05);Run(en,R/5,R);Ok(en.VoiceCount==0,"a count that would take hours is previewed like an endless loop");
+    // half a cycle of a cosine, which only makes a tone when it goes back and forth: 84 samples there and 84 back
+    string hp=Path.Combine(d,"half.wav");Sounds.Write(hp,44100,1,16,false,Sounds.Fill(84,i=>Math.Cos(Math.PI*(i+.5)/84)),0,83,1);var bh=File.ReadAllBytes(hp);bh[12+24+8+12]=255;File.WriteAllBytes(hp,bh);var half=Wave.Load(hp);Ok(Math.Abs(half.Root-60.06)<.1,"the detected note counts both ways: "+half.Root.ToString("0.00"));
+    }
+    if(part=="heads"){
+    en=new Engine();en.Env.A=0;en.Env.D=0;en.Env.S=.5;en.Env.R=.05;var hw=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.Wave=hw;Ok(en.Heads().Count==0,"no playhead in silence");
+    en.NoteOn(60,1);Run(en,R/20,R);var hs=en.Heads();Ok(hs.Count==1&&Math.Abs(hs[0].Pos-2205)<2&&hs[0].Level==.5,"the playhead moves at the file's own speed at its root note");
+    bool inside=true;double lo=1e9,hi2=0;Run(en,R/5,R);for(int i=0;i<500;i++){Run(en,37,R);double q=en.Heads()[0].Pos;inside&=q>=Sounds.LoopStart&&q<Sounds.LoopEnd+1;lo=Math.Min(lo,q);hi2=Math.Max(hi2,q);}
+    Ok(inside&&lo<Sounds.LoopStart+3&&hi2>Sounds.LoopEnd-2,"and then goes round the whole loop without leaving it");
+    en.NoteOn(72,1);Run(en,R/20,R);hs=en.Heads();Ok(hs.Count==2&&Math.Abs(hs[1].Pos-4410)<3,"each note has its own, twice as fast an octave up");
+    en.AllOff();Run(en,R/10,R);Ok(en.Heads().Count==0,"and they go when the notes end");
+    en.Loop=LoopMode.Off;en.NoteOn(60,1);Run(en,R/10,R);en.Wave=Wave.Load(Path.Combine(d,"loop.aiff"));Ok(en.Heads().Count==0,"another file does not show the old one's");
     }
     if(part=="stereo"){
     // a different note on each side
