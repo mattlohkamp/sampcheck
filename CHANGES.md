@@ -6,43 +6,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Open folders keep themselves up to date. Files that are added, removed, renamed or changed by other programs show up in the list within a second or so, without a refresh.
-- Drives appear and disappear in the list as you plug them in and take them out.
-- If the loaded sound changes on disk, SampCheck loads the new version by itself, even in the middle of a note.
-- The waveform shows where each note is playing, including as it goes round the loop. You can turn this off under Options.
-- Zoom into the waveform with the mouse wheel or the magnifying glass in its corner, which replaces "View". Drag it, use the scroll bar, scroll sideways or hold Shift with the wheel to move along. Every file starts out fitted to the window, and "Fit loop" is what "Loop only" was.
-- Ping-pong and backward loops play the way the file says. They used to play forward. To try any of the three on any loop, or on the whole file, press the loop button beside the play button. The cross goes back to what the file says.
-- A loop that the file says to play a number of times plays that often, and then the rest of the file. It used to go on forever, and still does if you choose the loop type yourself.
-- If the sound or folder you had open last time is gone, SampCheck starts in the nearest folder that still exists.
-- "Show hidden and system folders" under Options. It is off unless you turn it on.
-- A bubble at the end of the loop shows its play count, if the file has one. It is only an outline while you have the loop set to something else.
-- Hold the middle mouse button on the folder list and move the mouse to scroll any way, like on a web page. A quick click scrolls until you click again.
-- The envelope is drawn as high as the volume, and dragging the attack point up or down sets the volume.
-- Attack, decay and release can each be bent by dragging the dot in the middle of their line, and a right click on it makes the line straight again. This replaces "Curved fades", and the attack was always straight before.
-- Pick the playback device at the bottom right. SampCheck follows the Windows default unless you do, and also while the one you picked is unplugged.
-- The details always show the loop type, forward included.
-- A light theme. SampCheck goes light or dark with Windows, right away if you switch, or you can pick one under Options, Theme. Contrast themes are followed too.
-- A play button in the corner of the waveform. It plays until you stop it, and turns into a stop button whenever anything is sounding, which silences everything at once. Esc still does the same.
+- Light theme. Follows Windows, or pick one under Options.
+- Play/stop button on the waveform. Stop silences everything.
+- Playheads show where each note is in the waveform.
+- Zoom and pan the waveform with the mouse wheel and by dragging.
+- Ping-pong and backward loops, and loops that play a set number of times. The loop button lets you try other loop types.
+- Bend the attack, decay and release by dragging the dots on their lines. Right-click a dot to straighten it.
+- Drag the attack point up or down to set the volume.
+- Choose your playback device at the bottom of the window.
+- The folder list updates itself when files, folders or drives come and go.
+- The loaded sound reloads itself when the file changes.
+- Hold the middle mouse button to scroll the folder list.
+- "Paste and go" when you right-click the path box.
+- Option to show hidden and system folders.
 
 ### Changed
 
-- "Collapse" and "Play when picked" are above the folder list, which goes all the way up. The path box is above the waveform.
-- "Collapse all" is now "Collapse", and leaves the folders open that lead to the loaded sound.
-- The envelope's sliders are gone, as the graph does the same. Its number boxes are above the graph now, and volume has one beside them. The file name, the loop settings and what was "Between samples" are over the corners of the waveform, which is bigger for it.
-- The folder list has Windows' folder icons, closed or open, in place of the arrows. Click an icon or double-click a name to open or close a folder.
-- The octave is a number box like the one for transpose, and goes from -9 to +9.
-- The waveform, the details and the envelope are one pane.
-- The details only have a scroll bar when they don't fit.
-- The Go button is gone: press Enter in the path box. Its right-click menu has "Paste and go", which also takes a file or folder copied in Explorer.
-- The Browse and Options buttons are icons: an open folder and a gear. The path box has no label, since it shows files as well as folders.
-- Buttons, boxes and menus are drawn by Windows or look the way Windows draws them, in light and dark.
-- The bottom of the window has two parts: on the left what SampCheck is doing or what went wrong, and on the right the last MIDI note, the playback device, its rate and the buffer. An error no longer hides the playback details.
+- New layout, with more room for the waveform and the folder list.
+- The envelope sliders are gone. Drag the graph or type in the boxes.
+- "Curved fades" is replaced by the bendable lines.
+- The folder list has folder icons instead of arrows.
+- "Collapse all" is now "Collapse", and keeps the loaded sound's folders open.
+- The Go button is gone. Press Enter instead.
+- Octave goes from -9 to +9.
+- If your last folder is gone, SampCheck opens the nearest one that's still there.
 
 ### Fixed
 
-- SampCheck never gets in the way of other programs using your files. A folder opened with "SampCheck Here" couldn't be renamed or deleted until SampCheck was closed, and a sound couldn't be changed or deleted while it was loading.
-- With several SampCheck windows open, the MIDI device belongs to the one you used last. The first one used to keep it, or they all played at once.
-- An "&" in a file name shows up in the title and at the bottom of the window.
+- SampCheck no longer stops you from renaming, moving or deleting files and folders it has open.
+- With several windows open, MIDI only plays in the one you used last.
+- File names with an "&" show up correctly.
 
 ## [1.1.1] - 2026-12-28
 

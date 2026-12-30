@@ -17,9 +17,8 @@ if ($Tag) {
     $changes = [IO.File]::ReadAllText("$root\CHANGES.md") -replace "`r", ''
     $section = [regex]::Match($changes, "(?ms)^## \[$([regex]::Escape($version))\] - \d{4}-\d\d-\d\d\n+(.*?)(?=^## \[|\z)")
     if (-not $section.Success) { throw "CHANGES.md has no dated section for $version" }
-    $warning = "`n`n---`n`nThe downloads aren't signed, so Windows may warn that the publisher is unknown. Choose **More info**, then **Run anyway**.`n"
     New-Item -ItemType Directory -Force $dist | Out-Null
-    [IO.File]::WriteAllText("$dist\notes.md", $section.Groups[1].Value.Trim() + $warning)
+    [IO.File]::WriteAllText("$dist\notes.md", $section.Groups[1].Value.Trim() + "`n")
 }
 
 $full = if ($Tag) { $version } elseif ($Build) { "$version-dev.$Build" } else { "$version-dev" }

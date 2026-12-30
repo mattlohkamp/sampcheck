@@ -4,7 +4,7 @@ Soooo let me guess, you've been hoarding sample files and you have no idea which
 
 Just open your hoard in SampCheck, click through the files, configure your ADSR envelope, noodle around on the keyboard (or a MIDI device if you'd prefer) and hear what all these miscellaneous .wav files sound like, without the overhead of launching your whole DAW.
 
-**[Download the latest version](https://github.com/mattlohkamp/sampcheck/releases/latest)** for Windows 10 or 11. Windows may warn you about an unknown publisher: choose More info, then Run anyway.
+**[Download the latest version](https://github.com/mattlohkamp/sampcheck/releases/latest)** for Windows 10 or 11.
 
 ![A folder tree of samples, with marks on the files that have a root note or a loop](docs/files.png)
 
