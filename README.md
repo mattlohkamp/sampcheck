@@ -19,7 +19,7 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
   ![An ADSR envelope with draggable points](docs/envelope.png)
 
-- Bounce or drop new files into an open folder and they just show up in the list.
+- Open folders update automatically if you change them outside of SampCheck.
 - Right-click any folder in Windows and pick "SampCheck Here" to start listening.
 - Pick what the sound comes out of, or let it follow Windows.
 - Goes light or dark along with Windows, or stays the way you set it.
