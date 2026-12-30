@@ -485,6 +485,20 @@ namespace SampCheck
             if (!quiet && path != null && Wave.IsSound(path) && File.Exists(path) && FilePicked != null) FilePicked(path);
         }
 
+        /// <summary>The path itself if it is still there, or else the nearest folder above it that is. Null if there is none, such as when its drive is gone.</summary>
+        public static string Nearest(string path)
+        {
+            try
+            {
+                path = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+                if (!Path.IsPathRooted(path)) return null;
+                path = Path.GetFullPath(path);
+                while (path != null && !File.Exists(path) && !Directory.Exists(path)) path = Path.GetDirectoryName(path);
+                return path;
+            }
+            catch (Exception) { return null; }      // not a path at all
+        }
+
         /// <summary>Opens a folder, or selects a file. Returns null, or what went wrong.</summary>
         public string Go(string path)
         {

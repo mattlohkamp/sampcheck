@@ -52,6 +52,9 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   File.WriteAllText(wf,"new contents"); Ok(Until(()=>told==1),"the loaded file is reported when it changes");
   lf.Collapse(); File.Delete(wf); Pump(1200); int gone=told; File.WriteAllText(wf,"written again"); Ok(gone==1&&Until(()=>told==2),"also when it is deleted and written again, in a closed folder"); Pump(1200); Ok(told==2,"once each time"); lf.Expand();
   bool moves=false; for(int i=0;i<20&&!moves;i++) try{Directory.Move(live,live+"2");moves=true;}catch(IOException){Pump(20);} Ok(moves&&Until(()=>lf.TreeView==null),"a folder with an open folder in it can still be renamed by others");
+  Ok(FolderTree.Nearest((string)file.Tag)==(string)file.Tag&&FolderTree.Nearest(dir)==dir,"a path that is there is its own nearest");
+  Ok(FolderTree.Nearest(Path.Combine(dir,"gone.wav"))==dir&&FolderTree.Nearest(Path.Combine(dir,"no\\such\\folder\\x.wav"))==dir,"a missing one gives the nearest folder above it");
+  string free=null; foreach(char l in "QRTUVWXYZ") if(!Directory.Exists(l+":\\")){free=l+":\\a\\b.wav";break;} Ok((free==null||FolderTree.Nearest(free)==null)&&FolderTree.Nearest("kick")==null&&FolderTree.Nearest("C:\\a<|>b")==null,"a missing drive or a bad path gives nothing");
   Ok(FileActions.Data((string)file.Tag).GetFileDropList()[0]==(string)file.Tag,"dragging offers the file");
   if(Environment.GetEnvironmentVariable("CI")!=null){ FileActions.Recycle(IntPtr.Zero,Path.Combine(dir,"Kick.wav")); Ok(!File.Exists(Path.Combine(dir,"Kick.wav")),"delete"); }
   } finally { Directory.Delete(dir,true); }

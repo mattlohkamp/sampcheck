@@ -8,10 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Open folders keep themselves up to date. Files that are added, removed, renamed or changed by other programs show up in the list within a second or so, without a refresh.
 - If the loaded sound changes on disk, SampCheck loads the new version by itself, even in the middle of a note.
-- The waveform shows where each note is playing, including as it goes round the loop.
+- The waveform shows where each note is playing, including as it goes round the loop. You can turn this off under Options.
 - Ping-pong and backward loops play the way the file says. They used to play forward. A new box next to the loop setting tries any of the three on any loop.
 - A loop that the file says to play a number of times plays that often, and then the rest of the file. It used to go on forever, and still does if you choose the loop type yourself.
+- If the sound or folder you had open last time is gone, SampCheck starts in the nearest folder that still exists.
 - The details always show the loop type, forward included.
+
+### Changed
+
+- "Play when picked" and "Collapse all" are in a box below the folder list.
+- The bottom of the window has two parts: on the left what SampCheck is doing or what went wrong, and on the right the last MIDI note, the playback device, its rate and the buffer. An error no longer hides the playback details.
 
 ### Fixed
 

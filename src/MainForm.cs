@@ -45,6 +45,7 @@ namespace SampCheck
         readonly TextBox info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, TabStop = false };
         readonly Label title = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Label playback = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(12, 0, 0, 0) };
         readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, LinkColor = Theme.Env, ActiveLinkColor = Color.White, Margin = new Padding(12, 0, 6, 0) };
         readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
         readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file"), wayBox = Combo(95, "As saved", "Forward", "Ping-pong", "Backward");
@@ -52,16 +53,17 @@ namespace SampCheck
         readonly CheckBox curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
         readonly Label channelLabel = Text_("Channel");
         readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
-        readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 100, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
+        readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
         string lastFile = "", error = "", wantedDevice = "";
         bool loading = true;
         const double PreviewTime = 2;
-        bool useMidi, replaceC4;
+        bool useMidi, replaceC4, showHeads;
         int shift;                          // semitones added to the notes from MIDI and the computer keyboard
         bool checkDaily; DateTime lastCheck; string newest = "";
         volatile int wanted;                // counts picks, so that a load can tell when it is no longer the latest
         readonly object loadGate = new object();
-        int pickedAt; bool waiting, quiet;
+        int pickedAt; bool waiting, quiet, reloaded;
+        volatile bool checking;
 
         [STAThread]
         static void Main(string[] args)
@@ -96,7 +98,7 @@ namespace SampCheck
             Colour(this);
             title.Font = new Font("Segoe UI Semibold", 11f);
             info.Font = new Font("Consolas", 9f);
-            status.ForeColor = Theme.Dim;
+            status.ForeColor = playback.ForeColor = Theme.Dim;
             ResumeLayout(true);
 
             Wire();
@@ -110,7 +112,7 @@ namespace SampCheck
 
             string start = open, last;
             if (start == null && saved.TryGetValue("path", out last)) start = last;
-            Shown += delegate { quiet = open == null; if (!string.IsNullOrEmpty(start)) Go(start); quiet = false; tree.Focus();
+            Shown += delegate { quiet = open == null; if (open != null) Go(open); else if (!string.IsNullOrEmpty(start)) Return(start); quiet = false; tree.Focus();
                 ShowUpdate();
                 if (checkDaily && Math.Abs((DateTime.UtcNow - lastCheck).TotalHours) >= 24) CheckForUpdates();
             };
@@ -191,7 +193,7 @@ namespace SampCheck
             for (int i = 1; i <= 16; i++) channelBox.Items.Add(i.ToString());
             right.Controls.Add(header, 0, 0);
             right.Controls.Add(waveRow, 0, 1);
-            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, wayBox, previewCheck, Text_("Volume"), volume), 0, 2);
+            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, wayBox, Text_("Volume"), volume), 0, 2);
             right.Controls.Add(envView, 0, 3);
             right.Controls.Add(env, 0, 4);
             // What is right of the line works for the computer keyboard too. The device list gives way when the window is narrow.
@@ -209,7 +211,16 @@ namespace SampCheck
 
             var split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(1100, 600), Margin = new Padding(0), FixedPanel = FixedPanel.Panel1 };
             split.SplitterDistance = 270; split.SplitterWidth = 6; split.TabStop = false;
-            split.Panel1.Controls.Add(tree);
+            split.Panel1MinSize = 215;
+            var left = Table(1, 2);
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+            FlowLayoutPanel listBox = Row(previewCheck, Push("Collapse all", delegate { tree.CloseFolders(); tree.Focus(); }));
+            listBox.BackColor = Theme.Panel; listBox.Margin = new Padding(0, 6, 0, 0); listBox.Padding = new Padding(0, 3, 0, 0);
+            tree.Margin = new Padding(0);
+            left.Controls.Add(tree, 0, 0);
+            left.Controls.Add(listBox, 0, 1);
+            split.Panel1.Controls.Add(left);
             split.Panel2.Controls.Add(right);
 
             var main = Table(1, 3);
@@ -219,7 +230,12 @@ namespace SampCheck
             main.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             main.Controls.Add(top, 0, 0);
             main.Controls.Add(split, 0, 1);
-            main.Controls.Add(status, 0, 2);
+            var foot = Table(2, 1);
+            foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            foot.Controls.Add(status, 0, 0);
+            foot.Controls.Add(playback, 1, 0);
+            main.Controls.Add(foot, 0, 2);
             Controls.Add(main);
         }
 
@@ -264,7 +280,7 @@ namespace SampCheck
         void Wire()
         {
             tree.FilePicked += LoadFile;
-            tree.FileChanged += path => { bool was = quiet; quiet = true; LoadFile(path); quiet = was; };       // nobody picked it, so it is not played
+            tree.FileChanged += path => { bool was = quiet; quiet = true; LoadFile(path); quiet = was; reloaded = true; };       // nobody picked it, so it is not played
             tree.Keys = this;
             updateLink.LinkClicked += delegate { ShowUpdateDialog(); };
             tree.Failed += message => error = message;
@@ -283,6 +299,7 @@ namespace SampCheck
             joinBox.SelectedIndexChanged += apply; viewBox.SelectedIndexChanged += apply; channelBox.SelectedIndexChanged += apply;
             loopBox.SelectedIndexChanged += apply; wayBox.SelectedIndexChanged += apply;
             // Back to the list, so that the arrow keys go on browsing.
+            previewCheck.Click += delegate { tree.Focus(); };
             foreach (ComboBox c in new[] { joinBox, viewBox, loopBox, wayBox, octaveBox }) c.DropDownClosed += delegate { tree.Focus(); };
             curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
             octaveBox.SelectedIndexChanged += apply;
@@ -292,14 +309,26 @@ namespace SampCheck
             timer.Tick += delegate
             {
                 piano.Poll();
-                waveView.ShowHeads(engine.Heads());
+                waveView.ShowHeads(showHeads ? engine.Heads() : new List<Head>());
                 if (waiting && Environment.TickCount - pickedAt > 150 && engine.Wave == null) { waiting = false; info.Text = ""; waveView.Message = "Loading..."; ShowWave(); }
-                string s = error != "" ? error : audio.Status + (midi.Last == "" ? "" : "     MIDI: " + midi.Last);
+                string s = StatusText(), p = (midi.Last == "" ? "" : "MIDI: " + midi.Last + "     ") + audio.Status;
                 if (status.Text != s) status.Text = s;
+                if (playback.Text != p) playback.Text = p;
             };
             Deactivate += delegate { ReleaseKeys(); };
             FormClosing += delegate { WriteSettings(); };
             FormClosed += delegate { timer.Stop(); midi.Dispose(); audio.Dispose(); };
+        }
+
+        /// <summary>What the app is doing, or what went wrong. How it is playing is shown on the right instead.</summary>
+        string StatusText()
+        {
+            if (waiting && Environment.TickCount - pickedAt > 150) return "Loading " + title.Text + "...";
+            if (error != "") return error;
+            if (audio.Problem != "") return "No sound: " + audio.Problem;
+            if (checking) return "Checking for updates...";
+            if (engine.Wave == null) return "Ready";
+            return reloaded ? "Reloaded " + title.Text + ", which changed on disk" : "Loaded " + title.Text;
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -320,20 +349,30 @@ namespace SampCheck
             }
         }
 
+        /// <summary>Goes back to where the app was last time, or as near to it as still exists.</summary>
+        void Return(string path)
+        {
+            string near = FolderTree.Nearest(path);
+            Go(near ?? path);
+            if (near != null && error == "" && !File.Exists(near) && !string.Equals(near.TrimEnd('\\'), path.Trim().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) error = "No longer there: " + path;
+        }
+
         void Go(string path)
         {
             error = tree.Go(path) ?? "";
             if (error == "") tree.Focus();
         }
 
-        /// <summary>The daily look for a newer release. It only ever shows a link, and says nothing if it can't tell.</summary>
+        /// <summary>The daily look for a newer release. It only shows a link and that it is looking, and says nothing if it can't tell.</summary>
         void CheckForUpdates()
         {
+            checking = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Updates u;
                 try { u = Updates.Latest(); }
                 catch (Exception) { return; }
+                finally { checking = false; }
                 try { BeginInvoke((Action)(() => Checked(u))); }
                 catch (InvalidOperationException) { }       // the window has closed
             });
@@ -383,6 +422,9 @@ namespace SampCheck
                 ShowInfo(w);
             };
             menu.Items.Insert(menu.Items.Count - 1, detect);
+            var playhead = new ToolStripMenuItem("Show the playhead in the waveform") { Checked = showHeads };
+            playhead.Click += delegate { showHeads = !showHeads; };
+            menu.Items.Insert(menu.Items.Count - 1, playhead);
             var daily = new ToolStripMenuItem("Check for updates every day") { Checked = checkDaily };
             daily.Click += delegate { checkDaily = !checkDaily; };
             menu.Items.Add(daily);
@@ -410,7 +452,7 @@ namespace SampCheck
             title.Text = Path.GetFileName(path);
             held.Clear();
             engine.Wave = null;
-            pickedAt = Environment.TickCount; waiting = true;
+            pickedAt = Environment.TickCount; waiting = true; reloaded = false;
             int id = ++wanted;
             bool play = previewCheck.Checked && !quiet;
             ThreadPool.QueueUserWorkItem(delegate
@@ -600,6 +642,7 @@ namespace SampCheck
             curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
             tree.Editable = Num(s, "editing", 1, 0, 1) == 1;
+            showHeads = Num(s, "playhead", 1, 0, 1) == 1;
             replaceC4 = Num(s, "replacec4", 0, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
             lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
@@ -629,6 +672,7 @@ namespace SampCheck
             put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octaveBox.SelectedIndex - 5);
             put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("editing", tree.Editable ? 1 : 0);
+            put("playhead", showHeads ? 1 : 0);
             put("replacec4", replaceC4 ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);

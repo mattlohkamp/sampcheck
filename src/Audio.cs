@@ -21,9 +21,21 @@ namespace SampCheck
         interface IMMDevice
         {
             void Activate(ref Guid iid, int context, IntPtr args, [MarshalAs(UnmanagedType.IUnknown)] out object obj);
-            void OpenPropertyStore(int access, out IntPtr store);
+            void OpenPropertyStore(int access, out IPropertyStore store);
             void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PropertyKey { public Guid Group; public int Id; }
+        [StructLayout(LayoutKind.Sequential)] struct Variant { public short Type, A, B, C; public IntPtr Value, More; }
+
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPropertyStore
+        {
+            void GetCount(); void GetAt();
+            void GetValue(ref PropertyKey key, out Variant value);
+        }
+
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref Variant value);
 
         [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IAudioClient
@@ -55,9 +67,12 @@ namespace SampCheck
         readonly Engine engine;
         readonly Thread thread;
         volatile bool stop;
-        volatile string status = "Audio: starting";
+        volatile string status = "Starting audio", problem = "";
 
+        /// <summary>The device, its sample rate and the buffer.</summary>
         public string Status { get { return status; } }
+        /// <summary>Why there is no output, or empty.</summary>
+        public string Problem { get { return problem; } }
 
         public AudioOut(Engine engine)
         {
@@ -76,7 +91,7 @@ namespace SampCheck
             while (!stop)
             {
                 try { Play(); }
-                catch (Exception e) { status = "Audio: no output (" + e.Message.Trim() + "), retrying"; }
+                catch (Exception e) { status = "No output, retrying"; problem = e.Message.Trim(); }
                 for (int i = 0; i < 10 && !stop; i++) Thread.Sleep(50);
             }
         }
@@ -87,6 +102,24 @@ namespace SampCheck
             string id;
             device.GetId(out id);
             return id;
+        }
+
+        // As Windows shows it, such as "Speakers (USB Audio)".
+        static string NameOf(IMMDevice device)
+        {
+            try
+            {
+                IPropertyStore store; Variant v;
+                device.OpenPropertyStore(0, out store);
+                var key = new PropertyKey { Group = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), Id = 14 };
+                store.GetValue(ref key, out v);
+                string name = v.Type == 31 ? Marshal.PtrToStringUni(v.Value) : null;
+                PropVariantClear(ref v);
+                Marshal.ReleaseComObject(store);
+                if (!string.IsNullOrEmpty(name)) return name.Length > 45 ? name.Substring(0, 44) + "\u2026" : name;
+            }
+            catch (Exception) { }       // the sound matters more than the name
+            return "Default device";
         }
 
         unsafe void Play()
@@ -122,7 +155,8 @@ namespace SampCheck
                 client.GetService(ref renderId, out o);
                 var render = (IAudioRenderClient)o;
                 client.Start();
-                status = "Audio: " + rate.ToString("N0") + " Hz, " + (size * 1000.0 / rate).ToString("0") + " ms buffer";
+                problem = "";
+                status = NameOf(device) + ", " + rate.ToString("N0") + " Hz, " + (size * 1000.0 / rate).ToString("0") + " ms buffer";
                 try
                 {
                     DateTime check = DateTime.UtcNow.AddSeconds(1);
