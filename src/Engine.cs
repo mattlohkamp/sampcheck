@@ -11,20 +11,36 @@ namespace SampCheck
     /// <summary>Which way a loop goes round. Saved is what the file says. Ping-pong goes back and forth. Backward plays up to the end of the loop, then the loop in reverse, over and over.</summary>
     public enum LoopWay { Saved, Forward, PingPong, Backward }
 
+    /// <summary>How one line of the envelope gets from one level to the next. Tension bends it: 0 is straight, above it starts fast and ends slowly, and below it is the other way round.</summary>
+    public class Curve
+    {
+        public const double Max = 10;
+        double tension;
+        public double Tension { get { return tension; } set { tension = Math.Abs(value) < .001 ? 0 : Math.Max(-Max, Math.Min(Max, value)); } }
+
+        /// <summary>How far along it is halfway through, from 0 to 1. Setting it bends the line through there, as far as it goes.</summary>
+        public double Middle
+        {
+            get { return 1 / (1 + Math.Exp(-tension / 2)); }
+            set { double m = Math.Max(.001, Math.Min(.999, value)); Tension = 2 * Math.Log(m / (1 - m)); }
+        }
+
+        /// <summary>From 0 to 1 as t goes 0 to 1. What is left shrinks at a steady rate, as it does in a real decay.</summary>
+        public double Rise(double t)
+        {
+            if (t >= 1) return 1;
+            double k = tension;     // once, as it can change while the sound reads it
+            return t <= 0 ? 0 : k == 0 ? t : (1 - Math.Exp(-k * t)) / (1 - Math.Exp(-k));
+        }
+        public double Fall(double t) { return 1 - Rise(t); }
+    }
+
     /// <summary>Envelope settings. Times are in seconds, sustain is 0 to 1.</summary>
     public class Envelope
     {
         public const double MaxA = 5, MaxD = 20, MaxR = 10;
         public double A = 0, D = 0.3, S = 0.7, R = 0.2;
-        public bool Curved;
-
-        /// <summary>Fall from 1 to 0 as t goes 0 to 1. Curved loses 60 dB at a steady rate per second.</summary>
-        public double Fall(double t)
-        {
-            if (t >= 1) return 0;
-            const double K = 6.907755, Floor = 0.001;
-            return Curved ? (Math.Exp(-K * t) - Floor) / (1 - Floor) : 1 - t;
-        }
+        public readonly Curve Attack = new Curve(), Decay = new Curve(), Release = new Curve();     // sustain is always level
     }
 
     /// <summary>Reads between the samples of a wave, following its loop.</summary>
@@ -281,17 +297,17 @@ namespace SampCheck
             if (v.Stage == 0)
             {
                 if (Env.A <= 0 || v.Phase >= 1) { v.Stage = 1; v.Phase = 0; }
-                else { v.Level = v.Phase; v.Phase += 1 / (Env.A * rate); return true; }
+                else { v.Level = Env.Attack.Rise(v.Phase); v.Phase += 1 / (Env.A * rate); return true; }
             }
             if (v.Stage == 1)
             {
                 if (Env.D <= 0 || v.Phase >= 1) v.Stage = 2;
-                else { v.Level = Env.S + (1 - Env.S) * Env.Fall(v.Phase); v.Phase += 1 / (Env.D * rate); return true; }
+                else { v.Level = Env.S + (1 - Env.S) * Env.Decay.Fall(v.Phase); v.Phase += 1 / (Env.D * rate); return true; }
             }
             if (v.Stage == 2) { v.Level = Env.S; return Env.S > 0; }
             double time = v.ReleaseTime < 0 ? Math.Max(Env.R, 0.002) : v.ReleaseTime;   // never an instant cut, which would click
             if (v.Phase >= 1) return false;
-            v.Level = v.From * Env.Fall(v.Phase);
+            v.Level = v.From * (time < .02 ? 1 - v.Phase : Env.Release.Fall(v.Phase));       // a bend in so short a fade is only a click
             v.Phase += 1 / (time * rate);
             return true;
         }

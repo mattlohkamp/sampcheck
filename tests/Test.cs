@@ -33,12 +33,29 @@ class T {
     Console.WriteLine("  env .05:{0:0.00} .10:{1:0.00} .2:{2:0.00} .4:{3:0.00} rel .05:{4:0.00} .15:{5:0.00}",pk(y,.05),pk(y,.097),pk(y,.2),pk(y,.4),pk(z,.05),pk(z,.15));
     Ok(Math.Abs(pk(y,.05)-.55)<.06&&pk(y,.097)>.97&&Math.Abs(pk(y,.2)-.75)<.03&&Math.Abs(pk(y,.4)-.5)<.01&&Math.Abs(pk(z,.05)-.25)<.03&&pk(z,.15)==0&&en.VoiceCount==0,"ADSR levels and voice ends");
     // a 10 s curved decay falls 6 dB/s
-    en=new Engine();en.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));en.Env.A=0;en.Env.D=10;en.Env.S=0;en.Env.Curved=true;en.NoteOn(60,1);y=Run(en,R*3,R);double q1=Db(pk(y,1)),q2=Db(pk(y,2));Console.WriteLine("  curved 10 s decay: {0:0.0} dB per second",q1-q2);Ok(Math.Abs(q1-q2-6)<.3,"curved decay rate");
+    en=new Engine();en.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));en.Env.A=0;en.Env.D=10;en.Env.S=0;en.Env.Decay.Tension=6.907755;en.NoteOn(60,1);y=Run(en,R*3,R);double q1=Db(pk(y,1)),q2=Db(pk(y,2));Console.WriteLine("  curved 10 s decay: {0:0.0} dB per second",q1-q2);Ok(Math.Abs(q1-q2-6)<.3,"curved decay rate");
+    var be=new Curve();Ok(be.Rise(.3)==.3&&be.Fall(.3)==.7&&be.Middle==.5,"a line is straight unless told otherwise");
+    bool ends=true,climbs=true,mid=true;foreach(double q in new[]{-10,-3,-.01,0,.01,3,10}){be.Tension=q;ends&=be.Rise(0)==0&&be.Rise(1)==1;mid&=Math.Abs(be.Rise(.5)-be.Middle)<1e-9;for(int i=0;i<500;i++)climbs&=be.Rise((i+1)/500.0)>be.Rise(i/500.0);}Ok(ends&&climbs&&mid,"any tension goes all the way without turning back, through the dot");
+    bool back=true;foreach(double m in new[]{.1,.5,.8}){be.Middle=m;back&=Math.Abs(be.Rise(.5)-m)<1e-9;}Ok(back&&be.Tension>0,"the dot bends the line through it");be.Middle=.5;Ok(be.Tension==0,"and back to straight");be.Middle=7;Ok(be.Tension==10,"but only so far");be.Middle=-7;Ok(be.Tension==-10,"either way");
+    be.Tension=6.907755;double off=0;for(int i=0;i<=100;i++)off=Math.Max(off,Math.Abs(be.Fall(i/100.0)-(Math.Exp(-6.907755*i/100)-.001)/.999));Ok(off<1e-6,"old curved fades keep their shape");
+    en=new Engine();en.Env.A=1;en.Env.S=.5;en.Env.D=1;en.Env.R=1;en.Env.Attack.Middle=.1;en.Env.Release.Middle=.8;en.Wave=new Wave{Rate=R,Data=new float[]{1},LoopStart=0,LoopEnd=0};
+    en.NoteOn(60,1);Run(en,R/2,R);double rise=en.Heads()[0].Level;Run(en,R,R);double half=en.Heads()[0].Level;Run(en,R,R);en.NoteOff(60);Run(en,R/2,R);double let=en.Heads()[0].Level;
+    Ok(Math.Abs(rise-.1)<.01&&Math.Abs(half-.75)<.01&&Math.Abs(let-.1)<.01,"attack, decay and release each go their own way: "+rise.ToString("0.000")+", "+half.ToString("0.000")+", "+let.ToString("0.000"));
     }
     if(part=="midi"){
     // one-shot ends, midi, pedal
     en=new Engine();en.Env.S=1;en.Loop=LoopMode.Off;en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/2,R);Ok(en.VoiceCount==0,"loop off: plays once and stops");en.NoteOff(60);
     en.Loop=LoopMode.Section;var m=new MidiIn(en);m.Channel=2;m.Handle(0x643C90);Ok(!en.IsDown(60),"midi channel filter");m.Handle(0x643C91);Ok(en.IsDown(60),"midi note on");m.Handle(0x7F40B1);m.Handle(0x003C91);Run(en,R/2,R);Ok(en.VoiceCount==1,"pedal holds");m.Handle(0x0040B1);Run(en,R/2,R);Ok(en.VoiceCount==0,"pedal release");
+    m.Handle(0x643C91);en.NoteOn(64,1);m.Release();Ok(!en.IsDown(60)&&en.IsDown(64),"giving up the midi device lets go of its own notes only");en.AllOff();
+    // three windows and one device. Has is what each believes, and only one may have it.
+    var has=new bool[3];var turns=new MidiTurn[3];for(int i=0;i<3;i++){int k=i;turns[k]=new MidiTurn(()=>has[k]=true,()=>has[k]=false);}string dev="test "+Guid.NewGuid();
+    Func<string> who=()=>{for(int i=0;i<20;i++){System.Windows.Forms.Application.DoEvents();System.Threading.Thread.Sleep(3);}return (has[0]?"a":"")+(has[1]?"b":"")+(has[2]?"c":"");};
+    Action<int,string> want=(i,n)=>{has[i]=n!=null;turns[i].Want(n);};
+    Action<int> use=i=>{System.Threading.Thread.Sleep(40);turns[i].Use();};
+    for(int i=0;i<3;i++){use(i);want(i,dev);who();}Ok(who()=="c"&&turns[0].Waiting&&!turns[2].Waiting,"the newest window has the midi device");
+    use(0);Ok(who()=="a","then the one that was gone to");use(1);who();want(1,null);Ok(who()=="a"&&turns[2].Waiting,"turned off there, it goes back to the one used before");
+    want(1,dev+"2");Ok(who()=="ab","another device is nobody else's business");turns[0].Dispose();has[0]=false;Ok(who()=="bc","closed, it goes to the one that is left");
+    use(1);want(1,dev);use(2);use(1);use(2);Ok(who()=="c","quick changes settle on the last");turns[1].Dispose();turns[2].Dispose();
     }
     if(part.StartsWith("fuzz")){
     // bad files, damaged in their headers, and for Ogg half the time in the sound instead
@@ -112,10 +129,14 @@ class T {
     en.Preview(2);en.NoteOff(60);Run(en,(int)(R*2.45),R);Ok(en.VoiceCount==1,"a loop is held after its attack, whatever keys do");Run(en,R/4,R);Ok(en.VoiceCount==0,"then lets go");
     en.Preview(2);Run(en,R/10,R);en.NoteOn(64,1);Run(en,R*3,R);Ok(en.VoiceCount==1&&en.IsDown(64),"a played note takes over");en.AllOff();Run(en,R/10,R);Ok(en.VoiceCount==0,"stop everything");
     en.Env.A=0;en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));en.Preview(.1);Run(en,(int)(R*.3),R);Ok(en.VoiceCount==1,"without a loop it plays on");Run(en,R/5,R);Ok(en.VoiceCount==0,"to its end");
+    en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.Preview(double.MaxValue);Run(en,R*20,R);Ok(en.VoiceCount==1,"the play button goes on");en.Pedal(true);en.NoteOn(70,1);en.NoteOff(70);en.NoteOn(50,1);en.AllOff();Run(en,R/50,R);Ok(en.VoiceCount==0,"until everything is stopped, keys and pedal too");en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));
     en.Loop=LoopMode.Whole;en.NoteOn(60,1);Run(en,R*2,R);Ok(en.VoiceCount==1,"a whole file can loop");en.AllOff();Run(en,R/10,R);
     var ramp=new Wave{Rate=R,Data=new float[]{0,1,2,3}};int st,ln;ramp.LoopRange(LoopMode.Whole,out st,out ln);Ok(st==0&&ln==4&&Reader.At(ramp.Data,4,4,9,1,Join.Steps)==1&&Reader.At(ramp.Data,4,4,7.5,1,Join.Straight)==1.5,"and joins its end to its start");
     en.Wave=Wave.Load(Path.Combine(d,"tone.flac"));en.Preview(.1);Run(en,(int)(R*.35),R);Ok(en.VoiceCount==1,"previewed whole");Run(en,R/2,R);Ok(en.VoiceCount==0,"at least once, then lets go");
     }
+    if(part=="midi"){var outs=new[]{new Output{Id="a"},new Output{Id="b"}};
+      Ok(AudioOut.Target("","a",outs)=="a"&&AudioOut.Target("b","a",outs)=="b","plays through the picked device, or the Windows default");
+      Ok(AudioOut.Target("c","a",outs)=="a"&&AudioOut.Target("c","",new Output[0])=="","the default stands in for one that is unplugged");}
     if(part=="ways"){
     var four=new Wave{Rate=R,Data=new float[]{0,1,2,3,9},LoopStart=1,LoopEnd=3};int wr,le,tu;
     Func<LoopMode,LoopWay,string> seq=(lm,lw)=>{four.Unfold(lm,lw,out wr,out le,out tu);string q="";for(int i=0;i<14;i++)q+=Reader.At(four.Data,wr,le,i,1,Join.Steps,tu);return q;};

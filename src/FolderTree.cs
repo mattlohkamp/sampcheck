@@ -10,11 +10,10 @@ using System.Windows.Forms;
 namespace SampCheck
 {
     /// <summary>Drives, folders and sound files. Each node's Tag is its full path. Folders are read when opened, and kept up to date while open.</summary>
-    public class FolderTree : TreeView
+    public class FolderTree : TreeView, IThemed
     {
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int StrCmpLogicalW(string a, string b);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int message, IntPtr w, IntPtr l);
-        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
 
         public event Action<string> FilePicked;
         public event Action<string> Failed;
@@ -28,8 +27,14 @@ namespace SampCheck
         {
             public long Size; public DateTime Written;
             public bool Missing;        // it was gone at the last look
+            public bool File;
+            public bool Hidden;         // a hidden or system folder
+            public bool Loose;          // left out of the list but opened by its path, so it is not in order
             public Entry(string text, string path) : base(text) { Tag = path; }
         }
+
+        /// <summary>The drives there are now, such as "C:\". This does not wake them up. A test can put its own in.</summary>
+        public Func<string[]> Drives = () => Array.ConvertAll(DriveInfo.GetDrives(), d => d.Name);
 
         readonly System.Windows.Forms.Timer look = new System.Windows.Forms.Timer { Interval = 500 };
         bool looking, menuOpen;
@@ -41,30 +46,176 @@ namespace SampCheck
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x102 || ((m.Msg == 0x100 || m.Msg == 0x101) && Keys != null && Keys.PreFilterMessage(ref m))) return;
+            if (PanMessage(ref m)) return;
             base.WndProc(ref m);
+        }
+
+        // Scrolling with the middle button, as browsers do it: the further the mouse is from where it was pressed, the faster.
+        // Holding it scrolls until it is let go. A click without moving goes on until the next click.
+        [DllImport("user32.dll")] static extern int GetScrollPos(IntPtr h, int bar);
+        readonly System.Windows.Forms.Timer panTimer = new System.Windows.Forms.Timer { Interval = 15 };
+        readonly System.Diagnostics.Stopwatch panClock = new System.Diagnostics.Stopwatch();
+        /// <summary>Where the mouse is. A test can put its own in.</summary>
+        public Func<Point> Mouse = () => MousePosition;
+        Point panFrom;
+        bool panHeld, panMoved;
+        double panX, panY;      // what is left to scroll, in pixels
+        int panEat;             // the release of the button that ended it, which must not click anything
+
+        public bool Panning { get { return panTimer.Enabled; } }
+
+        bool PanMessage(ref Message m)
+        {
+            if (m.Msg == panEat) { panEat = 0; return true; }
+            if (m.Msg == 0x201 || m.Msg == 0x204 || m.Msg == 0x207 || m.Msg == 0x209)       // left, right or middle goes down
+            {
+                panEat = 0;
+                if (Panning) { StopPan(); panEat = m.Msg == 0x209 ? 0x208 : m.Msg + 1; return true; }
+                if (m.Msg < 0x207) return false;
+                if (Renaming) return true;
+                panFrom = Mouse(); panHeld = true; panMoved = false; panX = panY = 0;
+                Focus();
+                Capture = true;
+                panClock.Restart(); panTimer.Start();
+                Pan();
+                return true;
+            }
+            if (m.Msg == 0x208) { panHeld = false; if (panMoved) StopPan(); return true; }
+            if (Panning && (m.Msg == 0x215 || m.Msg == 0x20A)) StopPan();       // something else took the mouse, or the wheel was turned
+            return false;
+        }
+
+        /// <summary>Returns whether it was scrolling.</summary>
+        public bool StopPan()
+        {
+            if (!Panning) return false;
+            panTimer.Stop();
+            Capture = false;
+            Cursor.Current = Cursor;
+            return true;
+        }
+
+        void Pan()
+        {
+            if (!panHeld && Form.ActiveForm == null) { StopPan(); return; }
+            double time = Math.Min(.1, panClock.Elapsed.TotalSeconds);
+            panClock.Restart();
+            Point at = Mouse();
+            double x = PanSpeed(at.X - panFrom.X), y = PanSpeed(at.Y - panFrom.Y);
+            panMoved |= x != 0 || y != 0;
+            Cursor.Current = y < 0 ? (x < 0 ? Cursors.PanNW : x > 0 ? Cursors.PanNE : Cursors.PanNorth)
+                : y > 0 ? (x < 0 ? Cursors.PanSW : x > 0 ? Cursors.PanSE : Cursors.PanSouth)
+                : x < 0 ? Cursors.PanWest : x > 0 ? Cursors.PanEast : Cursors.NoMove2D;
+            panX = x == 0 ? 0 : panX + x * time; panY = y == 0 ? 0 : panY + y * time;
+            // The list only scrolls up and down by whole lines.
+            for (; Math.Abs(panY) >= ItemHeight; panY -= Math.Sign(panY) * ItemHeight) SendMessage(Handle, 0x115, (IntPtr)(panY < 0 ? 0 : 1), IntPtr.Zero);
+            int across = (int)panX, was = GetScrollPos(Handle, 0);
+            panX -= across;
+            if (across != 0) SendMessage(Handle, 0x114, (IntPtr)((Math.Max(0, Math.Min(0x7FFF, was + across)) << 16) | 4), IntPtr.Zero);
+        }
+
+        // In pixels a second. Nothing happens close to where it began.
+        static double PanSpeed(int distance)
+        {
+            double d = Math.Abs(distance) * 16.0 / SystemInformation.SmallIconSize.Width - 10;
+            return d <= 0 ? 0 : Math.Sign(distance) * 6 * Math.Pow(d, 1.15);
         }
 
         public FolderTree()
         {
-            BackColor = Theme.Panel; ForeColor = Theme.Text; BorderStyle = BorderStyle.None; Dock = DockStyle.Fill;
+            BorderStyle = BorderStyle.None; Dock = DockStyle.Fill;
             HideSelection = false; ShowLines = false; FullRowSelect = true;
-            StateImageList = MarkImages(); ShowNodeToolTips = true;
-            foreach (DriveInfo d in DriveInfo.GetDrives()) AddFolder(Nodes, d.Name, d.Name);
+            ShowPlusMinus = false; ShowRootLines = false;       // the folder icons show what is open
+            ShowNodeToolTips = true;
+            ApplyTheme();
+            foreach (string d in Drives()) AddFolder(Nodes, d, d);
             look.Tick += delegate { Look(); };
+            panTimer.Tick += delegate { Pan(); };
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) look.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { look.Dispose(); panTimer.Dispose(); } base.Dispose(disposing); if (disposing) marks.Dispose(); }
 
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SetWindowTheme(Handle, "DarkMode_Explorer", null); look.Start(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ShowMarkImages(); look.Start(); }
+
+        public void ApplyTheme()
+        {
+            BackColor = Theme.Panel; ForeColor = Theme.Text;
+            Bitmap[] pictures = MarkImages();
+            ImageList old = marks;
+            marks = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = pictures[0].Size };
+            marks.Images.Add(pictures[0]);      // Windows counts from 1
+            marks.Images.AddRange(pictures);
+            if (StateImageList == null) { StateImageList = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = pictures[0].Size }; StateImageList.Images.AddRange(pictures); }
+            if (IsHandleCreated) ShowMarkImages();
+            if (old != null) old.Dispose();
+            BeginUpdate();
+            foreach (TreeNode n in Nodes) Tint(n);
+            EndUpdate();
+        }
+
+        // .NET builds the whole list again for a new StateImageList, closing folders. So that one stays, and Windows is given the new pictures directly.
+        ImageList marks;
+        void ShowMarkImages() { SendMessage(Handle, 0x1109, (IntPtr)2, marks.Handle); }
+
+        // Files are in the colour of the waveform. Hidden folders and notes such as "(no sound files)" are dim. Other folders have the list's own colour.
+        static void Tint(TreeNode n)
+        {
+            var e = n as Entry;
+            if (e == null || e.Hidden) n.ForeColor = Theme.Dim;
+            else if (e.File) n.ForeColor = Theme.Wave;
+            foreach (TreeNode child in n.Nodes) Tint(child);
+        }
 
         static Entry FolderNode(string text, string path)
         {
-            var n = new Entry(text, path);
+            var n = new Entry(text, path) { StateImageIndex = Closed };
             n.Nodes.Add("");    // placeholder, so the folder can be opened
             return n;
         }
 
-        static TreeNode AddFolder(TreeNodeCollection nodes, string text, string path)
+        static Entry FolderNode(FileSystemInfo i)
+        {
+            Entry n = FolderNode(i.Name, i.FullName);
+            n.Hidden = IsHidden(i);
+            if (n.Hidden) n.ForeColor = Theme.Dim;
+            return n;
+        }
+
+        bool showHidden;
+
+        /// <summary>Whether hidden and system folders are listed. They can always be opened by typing their path.</summary>
+        public bool ShowHidden
+        {
+            get { return showHidden; }
+            set
+            {
+                if (showHidden == value) return;
+                showHidden = value;
+                version++;      // the next look adds them
+                if (value) return;
+                quiet = true;
+                BeginUpdate();
+                try { foreach (TreeNode drive in Nodes) RemoveHidden(drive); }
+                finally { EndUpdate(); quiet = false; }
+            }
+        }
+
+        // Leaves the ones that lead to the selected file or folder.
+        void RemoveHidden(TreeNode folder)
+        {
+            var drop = new List<Entry>();
+            foreach (TreeNode n in folder.Nodes)
+            {
+                var e = n as Entry;
+                bool used = false;
+                for (TreeNode s = SelectedNode; s != null; s = s.Parent) used |= s == n;
+                if (e != null && e.Hidden && !used) drop.Add(e); else RemoveHidden(n);
+            }
+            if (drop.Count > 0 && drop.Count == folder.Nodes.Count) folder.Nodes.Add(Note("no sound files"));      // or the folder would close
+            foreach (Entry e in drop) { StopScans(e); e.Remove(); }
+        }
+
+        static Entry AddFolder(TreeNodeCollection nodes, string text, string path)
         {
             Entry n = FolderNode(text, path);
             nodes.Add(n);
@@ -73,30 +224,73 @@ namespace SampCheck
 
         static Entry FileNode(FileInfo f)
         {
-            return new Entry(f.Name, f.FullName) { ForeColor = Theme.Wave, StateImageIndex = 0, Size = f.Length, Written = f.LastWriteTimeUtc };
+            return new Entry(f.Name, f.FullName) { File = true, ForeColor = Theme.Wave, StateImageIndex = 0, Size = f.Length, Written = f.LastWriteTimeUtc };
         }
 
-        static TreeNode Note(string text) { return new TreeNode("(" + text + ")") { ForeColor = Theme.Dim }; }
+        static TreeNode Note(string text) { return new TreeNode("(" + text + ")") { ForeColor = Theme.Dim, StateImageIndex = 0 }; }
 
         protected override void OnBeforeExpand(TreeViewCancelEventArgs e) { Fill(e.Node); base.OnBeforeExpand(e); }
-        protected override void OnAfterCollapse(TreeViewEventArgs e) { StopScan(e.Node); base.OnAfterCollapse(e); }
+        protected override void OnAfterCollapse(TreeViewEventArgs e) { StopScan(e.Node); e.Node.StateImageIndex = Closed; base.OnAfterCollapse(e); }
+        protected override void OnAfterExpand(TreeViewEventArgs e) { e.Node.StateImageIndex = Opened; base.OnAfterExpand(e); }
 
-        // Four pictures: nothing, root note, loop, both. The colours are the ones the piano and waveform use.
-        static ImageList MarkImages()
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct StockIcon { public int Size; public IntPtr Icon; public int A, B; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Path; }
+        [DllImport("shell32.dll")] static extern int SHGetStockIconInfo(int id, int flags, ref StockIcon info);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+
+        // Windows' own small icon: 3 is a closed folder and 4 an open one.
+        static Bitmap Stock(int id, Size size)
+        {
+            var b = new Bitmap(size.Width, size.Height);
+            var s = new StockIcon { Size = Marshal.SizeOf(typeof(StockIcon)) };
+            if (SHGetStockIconInfo(id, 0x101, ref s) != 0) return b;
+            using (Icon icon = Icon.FromHandle(s.Icon))
+            using (Bitmap from = icon.ToBitmap())
+            using (Graphics g = Graphics.FromImage(b)) g.DrawImage(from, new Rectangle(Point.Empty, size));
+            DestroyIcon(s.Icon);
+            return b;
+        }
+
+        public static Bitmap FolderImage(bool open, Size size)
+        {
+            Bitmap closed = Stock(3, size);
+            if (!open) return closed;
+            Bitmap b = Stock(4, size);
+            for (int y = 0; y < b.Height; y++) for (int x = 0; x < b.Width; x++) if (b.GetPixel(x, y) != closed.GetPixel(x, y)) { closed.Dispose(); return b; }
+            // Windows 11 has the same picture for both. So open the closed one: a darker back, with the front leaning out of it.
+            float u = size.Width / 16f;
+            using (closed)
+            using (Graphics g = Graphics.FromImage(b))
+            using (var dark = new System.Drawing.Imaging.ImageAttributes())
+            {
+                dark.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix00 = .68f, Matrix11 = .68f, Matrix22 = .68f });
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.Half; g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.DrawImage(closed, new Rectangle(0, 0, (int)Math.Round(13 * u), size.Height), 0, 0, size.Width, size.Height, GraphicsUnit.Pixel, dark);
+                g.DrawImage(closed, new[] { new PointF(3.6f * u, 6.5f * u), new PointF(16 * u, 6.5f * u), new PointF(0, 14 * u) }, new RectangleF(0, 5 * u, size.Width, 9 * u), GraphicsUnit.Pixel);
+            }
+            return b;
+        }
+
+        const int Closed = 4, Opened = 5;
+
+        // Four pictures for files: nothing, root note, loop, both. The colours are the ones the piano and waveform use. Then the closed and the open folder.
+        static Bitmap[] MarkImages()
         {
             Size size = SystemInformation.SmallIconSize;
-            var list = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = size };
+            var list = new Bitmap[6];
             float u = size.Width / 16f;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < list.Length; i++)
             {
                 var b = new Bitmap(size.Width, size.Height);
                 using (Graphics g = Graphics.FromImage(b))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    if ((i & 1) != 0)
+                    if (i >= Closed) using (Bitmap folder = FolderImage(i == Opened, size)) g.DrawImageUnscaled(folder, 0, 0);
+                    else if ((i & 1) != 0)
                         using (var fill = new SolidBrush(Theme.Env))
                         using (var stem = new Pen(Theme.Env, 1.4f * u)) { g.FillEllipse(fill, .3f * u, 8.5f * u, 5 * u, 4 * u); g.DrawLine(stem, 4.6f * u, 10.5f * u, 4.6f * u, 3 * u); }
-                    if ((i & 2) != 0) using (var ring = new Pen(Theme.Loop, 1.7f * u)) g.DrawEllipse(ring, 8.2f * u, 5 * u, 6.4f * u, 6.4f * u);
+                    if (i < Closed && (i & 2) != 0) using (var ring = new Pen(Theme.Loop, 1.7f * u)) g.DrawEllipse(ring, 8.2f * u, 5 * u, 6.4f * u, 6.4f * u);
                 }
                 // The list handles soft edges badly, so blend them into the background here.
                 for (int y = 0; y < b.Height; y++)
@@ -106,7 +300,7 @@ namespace SampCheck
                         if (c.A < 24) b.SetPixel(x, y, Color.Transparent);
                         else b.SetPixel(x, y, Color.FromArgb(p.R + (c.R - p.R) * c.A / 255, p.G + (c.G - p.G) * c.A / 255, p.B + (c.B - p.B) * c.A / 255));
                     }
-                list.Images.Add(b);
+                list[i] = b;
             }
             return list;
         }
@@ -170,7 +364,7 @@ namespace SampCheck
             {
                 var f = i as FileInfo;
                 if (f != null) { Entry n = FileNode(f); node.Nodes.Add(n); marked.Add(n); }
-                else if (!IsHidden(i)) AddFolder(node.Nodes, i.Name, i.FullName);
+                else if (showHidden || !IsHidden(i)) node.Nodes.Add(FolderNode(i));
             }
             StartScan(node, marked);
             if (node.Nodes.Count == 0) node.Nodes.Add(Note(problem ?? "no sound files"));
@@ -232,13 +426,14 @@ namespace SampCheck
             var open = new List<Listing>();
             if (form == null || form.WindowState != FormWindowState.Minimized) AddOpen(Nodes, open);
             string file = watched;      // looked at even when minimized, because MIDI can still play it
-            if (open.Count == 0 && file == null) return;
             looking = true;
             int at = version;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 int start = Environment.TickCount;
                 foreach (Listing l in open) l.Items = Read(l.Path, out l.Problem);
+                string[] drives = null;
+                try { drives = Drives(); } catch (Exception) { }
                 string stamp = file == null ? null : Stamp(file);
                 int took = Environment.TickCount - start;
                 try
@@ -248,12 +443,36 @@ namespace SampCheck
                         looking = false;
                         look.Interval = Math.Max(500, Math.Min(30000, took * 10));      // go easy on slow drives
                         if (Renaming || menuOpen) return;
+                        if (drives != null && at == version) MergeDrives(drives);
                         foreach (Listing l in open) if (at == version && l.Folder.TreeView == this && l.Folder.IsExpanded) Merge(l);
                         if (file != null && file == watched) CheckWatched(stamp);
                     }));
                 }
                 catch (InvalidOperationException) { }       // the window has closed
             });
+        }
+
+        void MergeDrives(string[] now)
+        {
+            var added = new List<string>(now);
+            var gone = new List<TreeNode>();
+            foreach (Entry n in Nodes)
+                if (added.RemoveAll(d => string.Equals(d, PathOf(n), StringComparison.OrdinalIgnoreCase)) == 0 && !n.Loose) gone.Add(n);
+            if (added.Count == 0 && gone.Count == 0) return;
+            bool was = quiet;
+            quiet = true;
+            BeginUpdate();
+            try
+            {
+                foreach (string d in added)
+                {
+                    int at = 0;
+                    while (at < Nodes.Count && !((Entry)Nodes[at]).Loose && string.Compare(Nodes[at].Text, d, StringComparison.OrdinalIgnoreCase) < 0) at++;
+                    Nodes.Insert(at, FolderNode(d, d));
+                }
+                foreach (TreeNode n in gone) { StopScans(n); n.Remove(); }
+            }
+            finally { EndUpdate(); quiet = was; }
         }
 
         /// <summary>Brings an open folder up to date, leaving alone what has not changed. What is playing goes on.</summary>
@@ -281,12 +500,12 @@ namespace SampCheck
                         n.StateImageIndex = 0; n.ToolTipText = "";
                         marked.Add(n);
                     }
-                    if (f == null && IsHidden(i)) continue;     // opened by its path, so it is not in order
+                    if (n.Loose) continue;
                 }
                 else
                 {
-                    if (f == null && IsHidden(i)) continue;
-                    n = f == null ? FolderNode(i.Name, i.FullName) : FileNode(f);
+                    if (f == null && !showHidden && IsHidden(i)) continue;
+                    n = f == null ? FolderNode(i) : FileNode(f);
                     added.Add(new KeyValuePair<Entry, Entry>(n, last));
                     if (f != null) marked.Add(n);
                 }
@@ -326,6 +545,7 @@ namespace SampCheck
         protected override void OnNodeMouseClick(TreeNodeMouseClickEventArgs e)
         {
             base.OnNodeMouseClick(e);
+            if (e.Button == MouseButtons.Left && e.Node.Nodes.Count > 0 && HitTest(e.Location).Location == TreeViewHitTestLocations.StateImage) e.Node.Toggle();
             if (e.Button == MouseButtons.Left && e.Node == SelectedNode) Pick(e.Node);
             if (e.Button == MouseButtons.Right) ShowMenu(e.Node, e.Location);
         }
@@ -336,13 +556,34 @@ namespace SampCheck
             if (e.Button == MouseButtons.Right && GetNodeAt(e.Location) == null) ShowMenu(null, e.Location);
         }
 
-        /// <summary>Closes every folder. What is playing goes on.</summary>
+        /// <summary>Closes every folder except the ones that lead to the loaded file. What is playing goes on.</summary>
         public void CloseFolders()
         {
             quiet = true;
             BeginUpdate();
-            try { CollapseAll(); if (Nodes.Count > 0) TopNode = Nodes[0]; }
+            try
+            {
+                TreeNode file = CloseOthers(Nodes);
+                if (Nodes.Count > 0) TopNode = Nodes[0];
+                if (file != null) file.EnsureVisible();
+            }
             finally { EndUpdate(); quiet = false; }
+        }
+
+        // Returns the loaded file, or null if it isn't in an open folder.
+        TreeNode CloseOthers(TreeNodeCollection nodes)
+        {
+            TreeNode file = null;
+            foreach (TreeNode n in nodes)
+            {
+                string path = PathOf(n);
+                if (watched == null || path == null) continue;
+                if (string.Equals(path, watched, StringComparison.OrdinalIgnoreCase)) file = n;
+                else if (n.Nodes.Count > 0 && watched.StartsWith(path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) { TreeNode inside = CloseOthers(n.Nodes); if (n.IsExpanded) file = inside ?? file; }
+                else n.Collapse();
+            }
+            if (watched == null) foreach (TreeNode n in nodes) n.Collapse();
+            return file;
         }
 
         // The full path, or null for a line that only says something, such as "(no sound files)".
@@ -401,7 +642,7 @@ namespace SampCheck
                 add("Properties", "", true, () => Try(() => FileActions.Properties(Handle, path)));
                 menu.Items.Add(new ToolStripSeparator());
             }
-            add("Collapse all", "", true, CloseFolders);
+            add("Collapse", "", true, CloseFolders);
             menuOpen = true;
             menu.Closed += delegate { menuOpen = false; if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(this, at);
@@ -508,7 +749,8 @@ namespace SampCheck
                 bool file = File.Exists(path);
                 if (!file && !Directory.Exists(path)) return "Not found: " + path;
                 string root = Path.GetPathRoot(path);
-                TreeNode node = Find(Nodes, root) ?? AddFolder(Nodes, root, root);
+                TreeNode node = Find(Nodes, root);
+                if (node == null) { Entry added = AddFolder(Nodes, root, root); added.Loose = root.StartsWith("\\\\"); node = added; }      // a network share is not a drive
                 BeginUpdate();
                 try
                 {
@@ -521,7 +763,7 @@ namespace SampCheck
                         if (next == null)
                         {
                             // Hidden folders and other file types are left out of the list, but a typed path still works.
-                            if (Directory.Exists(at)) next = AddFolder(node.Nodes, part, at);
+                            if (Directory.Exists(at)) { Entry loose = AddFolder(node.Nodes, part, at); loose.Loose = true; next = loose; }
                             else return "Not a sound file: " + path;
                         }
                         node = next;

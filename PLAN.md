@@ -6,7 +6,6 @@ See the README for what works today.
 
 ## Next
 
-- Output device picker.
 - Keep high sample rates affordable: 8 notes from a 192 kHz file, two octaves up, took about 60% of the available time.
 - Make the note keys follow their physical position, whatever the keyboard layout.
 - Test on Windows without the Media Feature Pack (N editions), which FLAC, MP3, M4A, AAC and WMA depend on, and on high-DPI screens.
@@ -14,7 +13,6 @@ See the README for what works today.
 ## Later
 
 - A few simple waveforms as demo sounds.
-- Pan and zoom in the waveform.
 - A lowpass filter with its own envelope, so a loop can mellow as it fades.
 - A small set of effects: tremolo, vibrato, panbrello and portamento, with per-effect envelopes.
 - Save an envelope per sound, in a small text file beside the sample. SFZ is a candidate, since other samplers read it.

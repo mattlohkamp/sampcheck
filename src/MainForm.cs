@@ -16,53 +16,67 @@ using Microsoft.Win32;
 
 namespace SampCheck
 {
-    public class MainForm : Form, IMessageFilter
+    public class MainForm : Form, IMessageFilter, IThemed
     {
         [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(IntPtr none);
         [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(int places);
         [DllImport("user32.dll")] static extern IntPtr LoadImage(IntPtr module, IntPtr id, int type, int width, int height, int flags);
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int message, IntPtr w, IntPtr l);
 
         // Computer keyboard, as in a tracker: Z is C3 and Q is C4. The rows overlap.
         static readonly Keys[] Lower = { Keys.Z, Keys.S, Keys.X, Keys.D, Keys.C, Keys.V, Keys.G, Keys.B, Keys.H, Keys.N, Keys.J, Keys.M, Keys.Oemcomma, Keys.L, Keys.OemPeriod, Keys.OemSemicolon, Keys.OemQuestion };
         static readonly Keys[] Upper = { Keys.Q, Keys.D2, Keys.W, Keys.D3, Keys.E, Keys.R, Keys.D5, Keys.T, Keys.D6, Keys.Y, Keys.D7, Keys.U, Keys.I, Keys.D9, Keys.O, Keys.D0, Keys.P };
 
-        class Slider { public TrackBar Bar; public NumericUpDown Box; public double Max; public Func<double> Get; public Action<double> Set; }
+        class Amount { public NumericUpDown Box; public double Max; public Func<double> Get; }
 
         readonly Engine engine = new Engine();
         readonly AudioOut audio;
+        readonly MidiTurn midiTurn;
         readonly MidiIn midi;
         readonly Dictionary<Keys, int> held = new Dictionary<Keys, int>();
-        readonly List<Slider> sliders = new List<Slider>();
+        readonly List<Amount> amounts = new List<Amount>();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 15 };
         readonly string settingsPath = SettingsPath();
 
         readonly TextBox pathBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
         readonly FolderTree tree = new FolderTree();
         readonly WaveView waveView = new WaveView();
+        static readonly string[] ZoomLevels = { "Fit", "Fit loop", "125%", "150%", "175%", "200%", "400%", "800%" };
+        readonly HScrollBar waveBar = new HScrollBar { Anchor = AnchorStyles.Left | AnchorStyles.Right, TabStop = false, Visible = false };
+        readonly Button zoomButton, loopButton, resetButton;
+        bool loopOpen;                      // the loop settings show. While they don't, the loop is the file's own.
+        Panel line, listBox;
+        TableLayoutPanel pane;
         readonly EnvelopeView envView;
         readonly Piano piano;
-        readonly TextBox info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, TabStop = false };
-        readonly Label title = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        readonly Label playback = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(12, 0, 0, 0) };
-        readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, LinkColor = Theme.Env, ActiveLinkColor = Color.White, Margin = new Padding(12, 0, 6, 0) };
-        readonly ComboBox joinBox = Combo(190, "Smooth curve", "Straight lines", "Hard steps");
-        readonly ComboBox viewBox = Combo(110, "Whole file", "Loop only"), loopBox = Combo(125, "No loop", "Loop section", "Loop whole file"), wayBox = Combo(95, "As saved", "Forward", "Ping-pong", "Backward");
-        readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), octaveBox = Combo(50, "-5", "-4", "-3", "-2", "-1", "0", "+1", "+2", "+3", "+4", "+5");
-        readonly CheckBox curveCheck = Check("Curved fades"), velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
+        readonly TextBox info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, TabStop = false };
+        readonly Button playButton;
+        readonly Label title = new Label { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Label status = new Label { UseMnemonic = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Label played = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(12, 0, 0, 0) };       // the last MIDI note
+        readonly Label playback = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
+        readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, Margin = new Padding(12, 0, 6, 0) };
+        readonly ComboBox joinBox = Combo(150, "Smooth interpolation", "Straight interpolation", "Hard steps");
+        readonly ComboBox loopBox = Combo(105, "Loop none", "Loop section", "Loop all"), wayBox = Combo(95);
+        readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), outputBox = Combo(330);
+        readonly CheckBox velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
         readonly Label channelLabel = Text_("Channel");
-        readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55);
-        readonly TrackBar volume = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Width = 130, AutoSize = false, Height = 24, Anchor = AnchorStyles.Left };
-        string lastFile = "", error = "", wantedDevice = "";
+        readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55), octaveBox = Number(-9, 9, 0, 45);
+        static readonly string[] Ways = { "As saved", "Forward", "Ping-pong", "Backward" };      // as in LoopWay
+        LoopWay sectionWay, wholeWay;       // the whole file has no saved way, so each keeps its own
+        double volume;                      // 0 to 1, as its box shows it
+        readonly ToolTip tips = Theme.Tips();
+        string lastFile = "", error = "", wantedDevice = "", outputId = "", outputName = "", outputsShown = "";
         bool loading = true;
         const double PreviewTime = 2;
+        const string PlayPicture = "\uE768", StopPicture = "\uE71A";
         bool useMidi, replaceC4, showHeads;
         int shift;                          // semitones added to the notes from MIDI and the computer keyboard
         bool checkDaily; DateTime lastCheck; string newest = "";
         volatile int wanted;                // counts picks, so that a load can tell when it is no longer the latest
         readonly object loadGate = new object();
-        int pickedAt; bool waiting, quiet, reloaded;
+        int pickedAt, heardAt; bool waiting, quiet, reloaded, playLoaded, sounding;
         volatile bool checking;
 
         [STAThread]
@@ -85,7 +99,6 @@ namespace SampCheck
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 9f);
             Text = "SampCheck";
-            BackColor = Theme.Back; ForeColor = Theme.Text;
             ClientSize = new Size(1120, 760);
             MinimumSize = new Size(1000, 640);
             StartPosition = FormStartPosition.CenterScreen;
@@ -94,19 +107,26 @@ namespace SampCheck
             envView = new EnvelopeView(engine.Env);
             piano = new Piano(engine) { Margin = new Padding(0, 6, 0, 0) };
             midi = new MidiIn(engine);
+            midiTurn = new MidiTurn(delegate { if (!midi.IsOpen) TakeDevice(); }, delegate { midi.Open(-1); ClearMidiError(); });
+            playButton = Icon_(PlayPicture, "Play", delegate { if (sounding) StopAll(); else engine.Preview(double.MaxValue); tree.Focus(); });
+            zoomButton = Icon_("\uE71E", "Zoom", delegate { ShowZoomMenu(); });       // a magnifying glass
+            loopButton = Icon_("\uE8EE", "Loop it another way", delegate { loopOpen = true; ShowWays(); tree.Focus(); });      // arrows going round
+            resetButton = Icon_("\uE711", "Back to the file's own loop", delegate { ResetLoop(); tree.Focus(); });            // a cross
+            playButton.Margin = new Padding(0, 1, 0, 1); playButton.Enabled = false;
             Build();
-            Colour(this);
             title.Font = new Font("Segoe UI Semibold", 11f);
             info.Font = new Font("Consolas", 9f);
-            status.ForeColor = playback.ForeColor = Theme.Dim;
             ResumeLayout(true);
 
             Wire();
             Dictionary<string, string> saved = ReadSettings();
+            Theme.Apply(this);
+            SystemEvents.UserPreferenceChanged += WindowsChanged;
             RefreshDevices();
             loading = false;
             Apply();
-            audio = new AudioOut(engine);
+            audio = new AudioOut(engine) { Pick = outputId };
+            audio.Start();
             timer.Start();
             Application.AddMessageFilter(this);
 
@@ -120,11 +140,11 @@ namespace SampCheck
 
         static ComboBox Combo(int width, params string[] items)
         {
-            var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = width, Anchor = AnchorStyles.Left };
+            var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Anchor = AnchorStyles.Left };
             c.Items.AddRange(items);
             return c;
         }
-        static CheckBox Check(string text) { return new DarkCheck { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 3, 3, 3) }; }
+        static CheckBox Check(string text) { return new ThemedCheck { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 3, 3, 3) }; }
         static NumericUpDown Number(decimal min, decimal max, int places, int width)
         {
             return new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = places, Width = width, BorderStyle = BorderStyle.FixedSingle, Anchor = AnchorStyles.Left };
@@ -136,6 +156,15 @@ namespace SampCheck
             b.Click += click;
             return b;
         }
+        // A picture from the icon font that comes with Windows 10 and 11. The name shows when the mouse is over it.
+        Button Icon_(string picture, string name, EventHandler click)
+        {
+            Button b = Push(picture, click);
+            b.Font = new Font("Segoe MDL2 Assets", 10.5f);
+            Name_(b, name);
+            return b;
+        }
+        void Name_(Control c, string name) { c.AccessibleName = name; tips.SetToolTip(c, name); }
         static TableLayoutPanel Table(int columns, int rows)
         {
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = columns, RowCount = rows, Margin = new Padding(0) };
@@ -151,54 +180,72 @@ namespace SampCheck
 
         void Build()
         {
-            var top = Table(3, 1);
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            Button browse = Icon_("\uED25", "Browse for a sound or folder", delegate { Browse(); });      // an open folder
+            Button options = Icon_("\uE713", "Options", (o, e) => ShowOptions((Control)o));               // a gear
+            var top = Table(2, 1);
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            top.Controls.Add(Text_("Folder"), 0, 0);
+            pathBox.AccessibleName = "Path"; pathBox.Margin = new Padding(0, 3, 3, 3);
             pathBox.Anchor = AnchorStyles.Left | AnchorStyles.Right; pathBox.Dock = DockStyle.None;
-            top.Controls.Add(pathBox, 1, 0);
-            top.Controls.Add(Row_(Push("Go", delegate { Go(pathBox.Text); }), Push("Browse...", delegate { Browse(); }), updateLink, Push("Options", (o, e) => ShowOptions((Control)o))), 2, 0);
+            pathBox.ContextMenuStrip = new ContextMenuStrip();
+            pathBox.ContextMenuStrip.Opening += (o, e) => { FillPathMenu((ContextMenuStrip)o); e.Cancel = false; };
+            top.Controls.Add(pathBox, 0, 0);
+            top.Controls.Add(Row_(browse, updateLink, options), 1, 0);
 
-            var header = Table(2, 1);
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            header.Controls.Add(title, 0, 0);
-            header.Controls.Add(Row_(Text_("View"), viewBox, Text_("Between samples"), joinBox), 1, 0);
-
+            // The waveform, its details and the envelope are one pane.
             var waveRow = Table(2, 1);
-            waveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66));
-            waveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
-            waveView.Margin = new Padding(0, 0, 6, 0); info.Margin = new Padding(0);
-            waveRow.Controls.Add(waveView, 0, 0);
+            waveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
+            waveRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
+            waveView.Margin = new Padding(0); waveBar.Margin = new Padding(0, 2, 0, 0); info.Margin = new Padding(10, 10, 2, 4);
+            var waveBox = Table(1, 2);
+            waveBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            waveBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // nothing while the bar is hidden
+            waveBox.Controls.Add(waveView, 0, 0);
+            waveBox.Controls.Add(waveBar, 0, 1);
+            waveRow.Controls.Add(waveBox, 0, 0);
             waveRow.Controls.Add(info, 1, 0);
 
-            var env = Table(4, 1);
-            for (int i = 0; i < 4; i++) env.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
-            env.Controls.Add(MakeSlider("Attack (ms)", Envelope.MaxA, () => engine.Env.A, v => engine.Env.A = v), 0, 0);
-            env.Controls.Add(MakeSlider("Decay (ms)", Envelope.MaxD, () => engine.Env.D, v => engine.Env.D = v), 1, 0);
-            env.Controls.Add(MakeSlider("Sustain (%)", 0, () => engine.Env.S, v => engine.Env.S = v), 2, 0);
-            env.Controls.Add(MakeSlider("Release (ms)", Envelope.MaxR, () => engine.Env.R, v => engine.Env.R = v), 3, 0);
+            var env = Table(5, 1);
+            for (int i = 0; i < 5; i++) env.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+            env.RowStyles.Add(new RowStyle(SizeType.Percent, 100));     // or it would be taller than its place
+            env.Controls.Add(MakeAmount("Attack (ms)", Envelope.MaxA, () => engine.Env.A, v => engine.Env.A = v), 0, 0);
+            env.Controls.Add(MakeAmount("Decay (ms)", Envelope.MaxD, () => engine.Env.D, v => engine.Env.D = v), 1, 0);
+            env.Controls.Add(MakeAmount("Sustain (%)", 0, () => engine.Env.S, v => engine.Env.S = v), 2, 0);
+            env.Controls.Add(MakeAmount("Release (ms)", Envelope.MaxR, () => engine.Env.R, v => engine.Env.R = v), 3, 0);
+            env.Controls.Add(MakeAmount("Volume (%)", 0, () => volume, SetVolume), 4, 0);
 
-            var right = Table(1, 7);
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+            var right = Table(1, 4);
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));       // as high as the row above the folder list, which it lines up with
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            env.Margin = new Padding(0, 8, 0, 0);
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
             envView.Margin = new Padding(0);
             channelBox.Items.Add("All");
             for (int i = 1; i <= 16; i++) channelBox.Items.Add(i.ToString());
-            right.Controls.Add(header, 0, 0);
-            right.Controls.Add(waveRow, 0, 1);
-            right.Controls.Add(Row(Text_("Envelope"), curveCheck, loopBox, wayBox, Text_("Volume"), volume), 0, 2);
-            right.Controls.Add(envView, 0, 3);
-            right.Controls.Add(env, 0, 4);
+            pane = Table(1, 3);
+            pane.RowStyles.Add(new RowStyle(SizeType.Percent, 60));
+            pane.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));        // controls go above what they are for
+            pane.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
+            pane.Controls.Add(waveRow, 0, 0);
+            pane.Controls.Add(env, 0, 1);
+            pane.Controls.Add(envView, 0, 2);
+            right.Controls.Add(top, 0, 0);
+            right.Controls.Add(pane, 0, 1);
+            Name_(loopBox, "What repeats while a note is held: nothing, the loop saved in the file, or the whole file"); Name_(wayBox, "Which way the loop goes");
+            Name_(joinBox, "How the samples are joined");
+            FlowLayoutPanel join = Row_(joinBox);
+            waveView.Inset(title, false, true);
+            waveView.Inset(join);
+            waveView.Inset(Row_(playButton, loopButton, loopBox, wayBox, resetButton), true, true);
+            waveView.Inset(Row_(zoomButton), true);
+            // The title covers no more of the waveform than it needs, and stops short of the list.
+            EventHandler fit = delegate { title.Size = new Size(Math.Max(0, Math.Min(TextRenderer.MeasureText(title.Text, title.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 8, waveView.Width - join.Width - 12)), title.Text == "" ? 0 : join.Height); };
+            title.TextChanged += fit; title.FontChanged += fit; waveView.SizeChanged += fit; join.SizeChanged += fit;
             // What is right of the line works for the computer keyboard too. The device list gives way when the window is narrow.
-            var line = new Panel { Width = 1, Height = 22, BackColor = Theme.Dim, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 0, 0) };
+            line = new Panel { Width = 1, Height = 22, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 0, 0) };
             var midiRow = Table(3, 1);
+            midiRow.Margin = new Padding(0, 8, 0, 0);
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -206,36 +253,49 @@ namespace SampCheck
             midiRow.Controls.Add(midiCheck, 0, 0);
             midiRow.Controls.Add(deviceBox, 1, 0);
             midiRow.Controls.Add(Row_(Push("Refresh", delegate { RefreshDevices(); }), channelLabel, channelBox, velocityCheck, line, Text_("Transpose"), transposeBox, Text_("Octave"), octaveBox), 2, 0);
-            right.Controls.Add(midiRow, 0, 5);
-            right.Controls.Add(piano, 0, 6);
+            right.Controls.Add(midiRow, 0, 2);
+            right.Controls.Add(piano, 0, 3);
 
             var split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(1100, 600), Margin = new Padding(0), FixedPanel = FixedPanel.Panel1 };
             split.SplitterDistance = 270; split.SplitterWidth = 6; split.TabStop = false;
             split.Panel1MinSize = 215;
             var left = Table(1, 2);
-            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             left.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-            FlowLayoutPanel listBox = Row(previewCheck, Push("Collapse all", delegate { tree.CloseFolders(); tree.Focus(); }));
-            listBox.BackColor = Theme.Panel; listBox.Margin = new Padding(0, 6, 0, 0); listBox.Padding = new Padding(0, 3, 0, 0);
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            Button collapse = Push("Collapse", delegate { tree.CloseFolders(); tree.Focus(); });
+            collapse.Image = FolderTree.FolderImage(false, SystemInformation.SmallIconSize); collapse.TextImageRelation = TextImageRelation.ImageBeforeText;
+            Name_(collapse, "Close all folders except the ones that lead to the loaded sound");
+            collapse.AccessibleName = "Collapse";
+            collapse.Anchor = AnchorStyles.Left; collapse.Margin = new Padding(8, 3, 3, 3);
+            previewCheck.Anchor = AnchorStyles.Right; previewCheck.Margin = new Padding(3, 3, 8, 3);
+            var listRow = Table(2, 1);
+            listRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            listRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            listRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            listRow.Controls.Add(collapse, 0, 0);
+            listRow.Controls.Add(previewCheck, 1, 0);
+            listBox = listRow;
             tree.Margin = new Padding(0);
-            left.Controls.Add(tree, 0, 0);
-            left.Controls.Add(listBox, 0, 1);
+            left.Controls.Add(tree, 0, 1);
+            left.Controls.Add(listBox, 0, 0);
             split.Panel1.Controls.Add(left);
             split.Panel2.Controls.Add(right);
 
-            var main = Table(1, 3);
-            main.Padding = new Padding(8, 6, 8, 4);
-            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+            var main = Table(1, 2);
+            main.Padding = new Padding(8, 8, 8, 4);
             main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-            main.Controls.Add(top, 0, 0);
-            main.Controls.Add(split, 0, 1);
-            var foot = Table(2, 1);
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            main.Controls.Add(split, 0, 0);
+            var foot = Table(4, 1);
             foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int i = 0; i < 3; i++) foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             foot.Controls.Add(status, 0, 0);
-            foot.Controls.Add(playback, 1, 0);
-            main.Controls.Add(foot, 0, 2);
+            foot.Controls.Add(played, 1, 0);
+            foot.Controls.Add(outputBox, 2, 0);
+            foot.Controls.Add(playback, 3, 0);
+            outputBox.Margin = new Padding(8, 0, 0, 0); outputBox.Anchor = AnchorStyles.Right;
+            Name_(outputBox, "What the sound comes out of");
+            main.Controls.Add(foot, 0, 1);
             Controls.Add(main);
         }
 
@@ -246,35 +306,41 @@ namespace SampCheck
             return f;
         }
 
-        Control MakeSlider(string name, double max, Func<double> get, Action<double> set)
+        Control MakeAmount(string name, double max, Func<double> get, Action<double> set)
         {
-            var s = new Slider { Max = max, Get = get, Set = set };
-            s.Bar = new TrackBar { Minimum = 0, Maximum = 1000, TickStyle = TickStyle.None, SmallChange = 10, LargeChange = 50, Dock = DockStyle.Fill, AutoSize = false, Margin = new Padding(0) };
-            s.Box = Number(0, max > 0 ? (decimal)(max * 1000) : 100, 0, 70);
-            s.Box.Anchor = AnchorStyles.Right;
-            s.Bar.Scroll += delegate { set(max > 0 ? EnvelopeView.FromScale(s.Bar.Value / 1000.0, max) : Math.Round(s.Bar.Value / 1000.0, 2)); ShowEnvelope(); };
-            s.Box.ValueChanged += delegate { if (loading) return; set((double)s.Box.Value / (max > 0 ? 1000 : 100)); ShowEnvelope(); };
-            sliders.Add(s);
-            var t = Table(2, 2);
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            var a = new Amount { Max = max, Get = get };
+            a.Box = Number(0, max > 0 ? (decimal)(max * 1000) : 100, 0, 50);
+            a.Box.Anchor = AnchorStyles.Left;
+            a.Box.ValueChanged += delegate { if (loading) return; set((double)a.Box.Value / (max > 0 ? 1000 : 100)); ShowEnvelope(); };
+            amounts.Add(a);
+            var t = Table(2, 1);
             t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            t.Controls.Add(Text_(name), 0, 0);
-            t.Controls.Add(s.Box, 1, 0);
-            t.Controls.Add(s.Bar, 0, 1);
-            t.SetColumnSpan(s.Bar, 2);
+            Label label = Text_(name);
+            label.Margin = new Padding(3, 0, 0, 0);     // five of these have to fit in the narrowest window
+            t.Controls.Add(label, 0, 0);
+            t.Controls.Add(a.Box, 1, 0);
             return t;
         }
 
-        static void Colour(Control parent)
+        /// <summary>The colours that the controls don't get by themselves.</summary>
+        public void ApplyTheme()
         {
-            foreach (Control c in parent.Controls)
-            {
-                if (c is TextBox || c is NumericUpDown || c is ComboBox || c is Button) { c.BackColor = Theme.Field; c.ForeColor = Theme.Text; }
-                else if (c is TrackBar) c.BackColor = Theme.Back;
-                if (!(c is NumericUpDown)) Colour(c);
-            }
+            status.ForeColor = played.ForeColor = playback.ForeColor = line.BackColor = Theme.Dim;
+            listBox.BackColor = pane.BackColor = info.BackColor = Theme.Panel;
+            updateLink.LinkColor = Theme.Env; updateLink.ActiveLinkColor = Theme.Strong;
+            playButton.ForeColor = sounding ? Theme.Env : Theme.Text;
+            channelLabel.ForeColor = channelBox.Enabled ? Theme.Text : Theme.Off;
+        }
+
+        // Windows has gone light or dark, or changed its colours.
+        void WindowsChanged(object sender, UserPreferenceChangedEventArgs e) { SetTheme(Theme.Choice); }
+
+        void SetTheme(Look look)
+        {
+            if (!Theme.Set(look)) return;
+            foreach (Form f in new System.Collections.ArrayList(Application.OpenForms)) Theme.Apply(f);
         }
 
         void Wire()
@@ -294,30 +360,70 @@ namespace SampCheck
             tree.AfterSelect += delegate { var p = tree.SelectedNode.Tag as string; if (p != null) pathBox.Text = p; };
             pathBox.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Go(pathBox.Text); } };
             pathBox.Enter += delegate { BeginInvoke((Action)pathBox.SelectAll); };
-            envView.Edited += delegate { ShowEnvelope(); };
+            envView.Edited += delegate { SetVolume(envView.Volume); ShowEnvelope(); };
             EventHandler apply = delegate { Apply(); };
-            joinBox.SelectedIndexChanged += apply; viewBox.SelectedIndexChanged += apply; channelBox.SelectedIndexChanged += apply;
-            loopBox.SelectedIndexChanged += apply; wayBox.SelectedIndexChanged += apply;
+            joinBox.SelectedIndexChanged += apply; channelBox.SelectedIndexChanged += apply;
+            waveView.ViewChanged += ShowZoom;
+            info.TextChanged += delegate { FitInfo(); };
+            info.SizeChanged += delegate { FitInfo(); };
+            waveBar.Scroll += (o, e) => waveView.PanTo(e.NewValue / BarScale());
+            loopBox.SelectedIndexChanged += delegate { ShowWays(); Apply(); };
+            wayBox.SelectedIndexChanged += delegate
+            {
+                if (loading) return;
+                var way = (LoopWay)Array.IndexOf(Ways, (string)wayBox.SelectedItem);
+                if (loopBox.SelectedIndex == (int)LoopMode.Whole) wholeWay = way; else sectionWay = way;
+                Apply();
+            };
             // Back to the list, so that the arrow keys go on browsing.
             previewCheck.Click += delegate { tree.Focus(); };
-            foreach (ComboBox c in new[] { joinBox, viewBox, loopBox, wayBox, octaveBox }) c.DropDownClosed += delegate { tree.Focus(); };
-            curveCheck.CheckedChanged += apply; velocityCheck.CheckedChanged += apply;
-            octaveBox.SelectedIndexChanged += apply;
-            transposeBox.ValueChanged += apply; volume.ValueChanged += apply;
+            foreach (ComboBox c in new[] { joinBox, loopBox, wayBox, outputBox }) c.DropDownClosed += delegate { tree.Focus(); };
+            velocityCheck.CheckedChanged += apply;
+            octaveBox.ValueChanged += apply; transposeBox.ValueChanged += apply;
+            outputBox.SelectedIndexChanged += delegate
+            {
+                var o = outputBox.SelectedItem as Output;
+                if (loading || o == null || o.Id == outputId) return;
+                audio.Pick = outputId = o.Id; outputName = o.Id == "" ? "" : o.Name;
+            };
             deviceBox.SelectedIndexChanged += delegate { if (!loading) { wantedDevice = (string)deviceBox.SelectedItem; OpenDevice(); } };
             midiCheck.CheckedChanged += delegate { if (!loading) { useMidi = midiCheck.Checked; OpenDevice(); } };
             timer.Tick += delegate
             {
                 piano.Poll();
+                ShowPlay();
                 waveView.ShowHeads(showHeads ? engine.Heads() : new List<Head>());
                 if (waiting && Environment.TickCount - pickedAt > 150 && engine.Wave == null) { waiting = false; info.Text = ""; waveView.Message = "Loading..."; ShowWave(); }
-                string s = StatusText(), p = (midi.Last == "" ? "" : "MIDI: " + midi.Last + "     ") + audio.Status;
+                string s = StatusText(), n = midiTurn.Waiting ? "MIDI: in another SampCheck window" : midi.Last == "" ? "" : "MIDI: " + midi.Last, p = audio.Status;
                 if (status.Text != s) status.Text = s;
+                if (played.Text != n) played.Text = n;
                 if (playback.Text != p) playback.Text = p;
+                ShowOutputs();
             };
+            Activated += delegate { midiTurn.Use(); };
             Deactivate += delegate { ReleaseKeys(); };
             FormClosing += delegate { WriteSettings(); };
-            FormClosed += delegate { timer.Stop(); midi.Dispose(); audio.Dispose(); };
+            FormClosed += delegate { SystemEvents.UserPreferenceChanged -= WindowsChanged; timer.Stop(); midi.Dispose(); midiTurn.Dispose(); audio.Dispose(); };
+        }
+
+        /// <summary>Silences every note, whatever is playing it, and a file that is still loading won't play by itself.</summary>
+        void StopAll() { playLoaded = false; engine.AllOff(); }
+
+        /// <summary>The button stops while anything sounds, and plays otherwise. It stays a stop button for a moment after the end, so that a late click never starts a sound.</summary>
+        void ShowPlay()
+        {
+            if (engine.VoiceCount > 0) heardAt = Environment.TickCount;
+            bool was = sounding;
+            sounding = engine.VoiceCount > 0 || (was && Environment.TickCount - heardAt < 300);
+            if (sounding != was)
+            {
+                playButton.Text = sounding ? StopPicture : PlayPicture;
+                playButton.ForeColor = sounding ? Theme.Env : Theme.Text;
+                playButton.AccessibleName = sounding ? "Stop all sound (Esc)" : "Play";
+                tips.SetToolTip(playButton, playButton.AccessibleName);
+            }
+            bool can = sounding || engine.Wave != null;
+            if (playButton.Enabled != can) playButton.Enabled = can;
         }
 
         /// <summary>What the app is doing, or what went wrong. How it is playing is shown on the right instead.</summary>
@@ -334,7 +440,7 @@ namespace SampCheck
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Theme.DarkTitle(this);
+            Theme.Apply(this);
         }
 
         // The exe's own icon (32512 is the number the compiler gives it), at the exact sizes Windows wants for the title bar and taskbar.
@@ -355,6 +461,37 @@ namespace SampCheck
             string near = FolderTree.Nearest(path);
             Go(near ?? path);
             if (near != null && error == "" && !File.Exists(near) && !string.Equals(near.TrimEnd('\\'), path.Trim().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) error = "No longer there: " + path;
+        }
+
+        // Windows' own menu for text boxes can't be added to, so this has its usual commands and Paste and go.
+        void FillPathMenu(ContextMenuStrip menu)
+        {
+            if (!pathBox.Focused) { pathBox.Focus(); pathBox.SelectAll(); }
+            menu.Items.Clear();
+            bool some = pathBox.SelectionLength > 0;
+            string copied = CopiedPath();
+            Action<string, string, bool, Action> add = (text, keys, on, action) =>
+                menu.Items.Add(new ToolStripMenuItem(text, null, delegate { action(); }) { ShortcutKeyDisplayString = keys, Enabled = on });
+            add("Undo", "Ctrl+Z", pathBox.CanUndo, pathBox.Undo);
+            menu.Items.Add(new ToolStripSeparator());
+            add("Cut", "Ctrl+X", some, pathBox.Cut);
+            add("Copy", "Ctrl+C", some, pathBox.Copy);
+            add("Paste", "Ctrl+V", copied != "", () => pathBox.Paste(copied));
+            add("Paste and go", "", copied != "", () => { pathBox.Text = copied; Go(copied); });
+            add("Delete", "Del", some, () => pathBox.Paste(""));
+            menu.Items.Add(new ToolStripSeparator());
+            add("Select all", "Ctrl+A", pathBox.TextLength > 0, pathBox.SelectAll);
+        }
+
+        /// <summary>The text on the clipboard, or the path of a file or folder that was copied in Explorer. Empty if there is neither.</summary>
+        static string CopiedPath()
+        {
+            try
+            {
+                if (Clipboard.ContainsFileDropList()) return Clipboard.GetFileDropList()[0];
+                return Clipboard.GetText().Trim().Split('\r', '\n')[0];
+            }
+            catch (ExternalException) { return ""; }        // another program is using the clipboard
         }
 
         void Go(string path)
@@ -410,6 +547,9 @@ namespace SampCheck
             var edit = new ToolStripMenuItem("Allow file editing (rename, delete and paste in the list)") { Checked = tree.Editable };
             edit.Click += delegate { tree.Editable = !tree.Editable; };
             menu.Items.Add(edit);
+            var hidden = new ToolStripMenuItem("Show hidden and system folders") { Checked = tree.ShowHidden };
+            hidden.Click += delegate { tree.ShowHidden = !tree.ShowHidden; };
+            menu.Items.Add(hidden);
             menu.Items.Add(new ToolStripSeparator());
             var detect = new ToolStripMenuItem("Use the detected note when the saved root is C4 and sounds wrong") { Checked = replaceC4 };
             detect.Click += delegate
@@ -425,6 +565,14 @@ namespace SampCheck
             var playhead = new ToolStripMenuItem("Show the playhead in the waveform") { Checked = showHeads };
             playhead.Click += delegate { showHeads = !showHeads; };
             menu.Items.Insert(menu.Items.Count - 1, playhead);
+            var theme = new ToolStripMenuItem("Theme");
+            string[] looks = { "Same as Windows", "Light", "Dark" };
+            for (int i = 0; i < looks.Length; i++)
+            {
+                var look = (Look)i;
+                theme.DropDownItems.Add(new ToolStripMenuItem(looks[i], null, delegate { SetTheme(look); }) { Checked = Theme.Choice == look });
+            }
+            menu.Items.Insert(menu.Items.Count - 1, theme);
             var daily = new ToolStripMenuItem("Check for updates every day") { Checked = checkDaily };
             daily.Click += delegate { checkDaily = !checkDaily; };
             menu.Items.Add(daily);
@@ -454,7 +602,7 @@ namespace SampCheck
             engine.Wave = null;
             pickedAt = Environment.TickCount; waiting = true; reloaded = false;
             int id = ++wanted;
-            bool play = previewCheck.Checked && !quiet;
+            playLoaded = previewCheck.Checked && !quiet;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Wave w = null; string problem = null;
@@ -469,7 +617,7 @@ namespace SampCheck
                 }
                 catch (OperationCanceledException) { return; }
                 catch (Exception e) { problem = e.Message.Trim(); }
-                try { BeginInvoke((Action)(() => { if (id == wanted) Loaded(w, problem, play); })); }
+                try { BeginInvoke((Action)(() => { if (id == wanted) Loaded(w, problem); })); }
                 catch (InvalidOperationException) { }       // the window has closed
             });
         }
@@ -483,14 +631,14 @@ namespace SampCheck
             piano.Invalidate();
         }
 
-        void Loaded(Wave w, string problem, bool play)
+        void Loaded(Wave w, string problem)
         {
             waiting = false;
             if (w != null) w.ChooseRoot(replaceC4);
             engine.Wave = w;
             if (w != null)
             {
-                if (play) engine.Preview(PreviewTime);
+                if (playLoaded) engine.Preview(PreviewTime);
                 ShowInfo(w);
                 error = "";
             }
@@ -504,19 +652,70 @@ namespace SampCheck
             ShowWave();
         }
 
-        void ShowWave() { waveView.Show(engine.Wave, engine.Join, viewBox.SelectedIndex == 1, engine.Loop, engine.Way); }
+        void ShowWave() { waveView.Show(engine.Wave, engine.Join, engine.Loop, engine.Way); }
+
+        // The scroll bar counts in whole numbers, so a short file needs finer steps than its samples.
+        double BarScale() { return Math.Max(1, Math.Min(1000, 1000000000 / engine.Wave.Data.Length)); }
+
+        string ZoomLevel()
+        {
+            double zoom = waveView.Zoom;
+            return waveView.FitLoop ? "Fit loop" : zoom <= 1 ? "Fit" : Math.Round(zoom * 100).ToString("#,0", CultureInfo.InvariantCulture) + "%";
+        }
+
+        /// <summary>The levels to pick from. One that the mouse wheel stopped at is added at the end.</summary>
+        void ShowZoomMenu()
+        {
+            var menu = new ContextMenuStrip();
+            string now = ZoomLevel();
+            var levels = new List<string>(ZoomLevels);
+            if (!levels.Contains(now)) levels.Add(now);
+            foreach (string l in levels)
+            {
+                string level = l;
+                menu.Items.Add(new ToolStripMenuItem(level, null, delegate
+                {
+                    if (level.StartsWith("Fit")) waveView.FitLoop = level != "Fit";
+                    else if (level != now) waveView.ZoomTo(double.Parse(level.TrimEnd('%'), CultureInfo.InvariantCulture) / 100, waveView.Width / 2.0);
+                }) { Checked = level == now });
+            }
+            menu.Closed += delegate { tree.Focus(); if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
+            menu.Show(zoomButton, new Point(zoomButton.Width, 0), ToolStripDropDownDirection.AboveLeft);
+        }
+
+        /// <summary>Makes the zoom button's tip and the scroll bar say what the waveform shows.</summary>
+        void ShowZoom()
+        {
+            double zoom = waveView.Zoom;
+            Name_(zoomButton, "Zoom (" + ZoomLevel() + ")");
+            bool pans = engine.Wave != null && zoom > 1 && !waveView.FitLoop;
+            if (!pans) { waveBar.Visible = false; return; }
+            double start, count, scale = BarScale();
+            waveView.Range(out start, out count);
+            waveBar.Maximum = (int)(engine.Wave.Data.Length * scale);
+            waveBar.LargeChange = Math.Max(1, (int)(count * scale));
+            waveBar.SmallChange = Math.Max(1, (int)(count * scale / 20));
+            waveBar.Value = Math.Max(0, Math.Min(waveBar.Maximum, (int)(start * scale)));
+            waveBar.Visible = true;
+        }
+
+        // Gives the details a scroll bar only when they don't fit.
+        void FitInfo()
+        {
+            Size need = TextRenderer.MeasureText(info.Text.TrimEnd(), info.Font, new Size(info.Width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
+            ScrollBars bars = need.Height > info.Height ? ScrollBars.Vertical : ScrollBars.None;
+            if (info.ScrollBars != bars) info.ScrollBars = bars;
+        }
 
         void Apply()
         {
             if (loading) return;
             engine.Join = (Join)joinBox.SelectedIndex;
             engine.Loop = (LoopMode)loopBox.SelectedIndex;
-            engine.Way = (LoopWay)wayBox.SelectedIndex;
-            wayBox.Enabled = engine.Loop != LoopMode.Off;
-            engine.Env.Curved = curveCheck.Checked;
-            engine.Volume = (float)Math.Pow(volume.Value / 100.0, 2);
+            engine.Way = engine.Loop == LoopMode.Whole ? wholeWay : sectionWay;
+            SetVolume(volume);
             int channel = channelBox.SelectedIndex, was = shift;
-            shift = (int)transposeBox.Value + 12 * (octaveBox.SelectedIndex - 5);
+            shift = (int)transposeBox.Value + 12 * (int)octaveBox.Value;
             if (channel != midi.Channel || shift != was) { ReleaseKeys(); engine.AllOff(); }     // or their note-offs would be missed
             midi.Channel = channel; midi.Transpose = shift;
             midi.Velocity = velocityCheck.Checked;
@@ -524,18 +723,72 @@ namespace SampCheck
             ShowEnvelope();
         }
 
+        /// <summary>Shows the loop settings or the button for them, and lists the ways that the chosen loop can go. "As saved" is only about the loop in the file.</summary>
+        void ShowWays()
+        {
+            bool was = loading, whole = loopBox.SelectedIndex == (int)LoopMode.Whole;
+            loading = true;
+            wayBox.Items.Clear();
+            foreach (string way in Ways) if (!whole || way != Ways[0]) wayBox.Items.Add(way);
+            wayBox.SelectedItem = Ways[(int)(whole ? wholeWay : sectionWay)];
+            loopButton.Visible = !loopOpen;
+            loopBox.Visible = resetButton.Visible = loopOpen;
+            wayBox.Visible = loopOpen && loopBox.SelectedIndex != (int)LoopMode.Off;
+            loading = was;
+        }
+
+        void ResetLoop()
+        {
+            loopOpen = false;
+            sectionWay = LoopWay.Saved; wholeWay = LoopWay.Forward;
+            loopBox.SelectedIndex = (int)LoopMode.Section;
+            ShowWays();
+            Apply();
+        }
+
+        void SetVolume(double v) { volume = envView.Volume = v; engine.Volume = (float)(v * v); }
+
         void ShowEnvelope()
         {
             bool was = loading;
             loading = true;
-            foreach (Slider s in sliders)
+            foreach (Amount s in amounts)
             {
                 double v = s.Get();
-                s.Bar.Value = (int)Math.Round(1000 * (s.Max > 0 ? EnvelopeView.ToScale(v, s.Max) : v));
                 s.Box.Value = Math.Max(s.Box.Minimum, Math.Min(s.Box.Maximum, (decimal)Math.Round(v * (s.Max > 0 ? 1000 : 100))));
             }
             loading = was;
             envView.Invalidate();
+        }
+
+        // The playback devices, as they come and go. One that was picked and is gone stays in the list, as it is used again once it is back.
+        void ShowOutputs()
+        {
+            if (outputBox.DroppedDown) return;
+            var list = new List<Output>();
+            bool here = outputId == "";
+            string normal = "";
+            foreach (Output o in audio.Outputs)
+            {
+                if (o.Id == audio.Default) normal = o.Name;
+                if (o.Id == outputId) { here = true; outputName = o.Name; }
+                list.Add(o);
+            }
+            list.Insert(0, new Output { Id = "", Name = normal == "" ? "Windows default" : "Default: " + normal });
+            if (!here) list.Add(new Output { Id = outputId, Name = (outputName == "" ? "Picked device" : outputName) + " (not connected)" });
+            string all = outputId;
+            foreach (Output o in list) all += "\n" + o.Id + "\t" + o.Name;
+            if (all == outputsShown) return;
+            outputsShown = all;
+            bool was = loading;
+            loading = true;
+            outputBox.Items.Clear();
+            outputBox.Items.AddRange(list.ToArray());
+            outputBox.SelectedIndex = list.FindIndex(o => o.Id == outputId);
+            int wide = outputBox.Width;
+            foreach (Output o in list) wide = Math.Max(wide, TextRenderer.MeasureText(o.Name, outputBox.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 24);
+            outputBox.DropDownWidth = wide;     // the whole names, even if the box itself cuts them off
+            loading = was;
         }
 
         void RefreshDevices()
@@ -560,9 +813,19 @@ namespace SampCheck
             bool on = midiCheck.Checked;
             deviceBox.Enabled = channelBox.Enabled = velocityCheck.Enabled = on;
             channelLabel.ForeColor = on ? Theme.Text : Theme.Off;
-            string problem = midi.Open(on ? deviceBox.SelectedIndex : -1);
-            error = problem == null ? "" : "MIDI input " + deviceBox.SelectedItem + ": " + problem;
+            midi.Open(-1);
+            midiTurn.Want(on ? (string)deviceBox.SelectedItem : null);
+            if (on) TakeDevice(); else ClearMidiError();
         }
+
+        void TakeDevice()
+        {
+            string problem = midi.Open(deviceBox.SelectedIndex);
+            if (problem == null) ClearMidiError(); else error = MidiError + deviceBox.SelectedItem + ": " + problem;
+        }
+
+        const string MidiError = "MIDI input ";
+        void ClearMidiError() { if (error.StartsWith(MidiError)) error = ""; }
 
         void ReleaseKeys()
         {
@@ -573,6 +836,15 @@ namespace SampCheck
         /// <summary>Plays notes from the computer keyboard, whichever control has focus, except while typing.</summary>
         public bool PreFilterMessage(ref Message m)
         {
+            if (m.Msg == 0x20A || m.Msg == 0x20E)       // the wheel, up and down or sideways, wherever the focus is
+            {
+                var at = new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16));
+                if (!waveView.IsHandleCreated || WindowFromPoint(at) != waveView.Handle) return false;
+                int delta = (short)((long)m.WParam >> 16);
+                bool shift = m.Msg == 0x20A && (ModifierKeys & Keys.Shift) != 0;
+                waveView.Wheel(shift ? -delta : delta, waveView.PointToClient(at).X, shift || m.Msg == 0x20E);
+                return true;
+            }
             if (m.Msg != 0x100 && m.Msg != 0x101) return false;
             var key = (Keys)(int)((long)m.WParam & 0xFFFF);
             int note;
@@ -590,8 +862,8 @@ namespace SampCheck
             if (number && key == Keys.Enter) { tree.Focus(); return true; }     // leaving the box applies the value
             if (number && ((key >= Keys.D0 && key <= Keys.D9) || key == Keys.OemMinus || key == Keys.OemPeriod)) return false;
 
-            if (key == Keys.Escape) { engine.AllOff(); return true; }
-            if (key == Keys.OemMinus || key == Keys.Oemplus) { octaveBox.SelectedIndex = Math.Max(0, Math.Min(10, octaveBox.SelectedIndex + (key == Keys.Oemplus ? 1 : -1))); return true; }
+            if (key == Keys.Escape) { if (!tree.StopPan()) StopAll(); return true; }
+            if (key == Keys.OemMinus || key == Keys.Oemplus) { if (key == Keys.Oemplus) octaveBox.UpButton(); else octaveBox.DownButton(); return true; }
             int i = Array.IndexOf(Lower, key), j = Array.IndexOf(Upper, key);
             if (i < 0 && j < 0) return false;
             // A key still down from before the last file change stays silent until it is pressed again.
@@ -631,17 +903,25 @@ namespace SampCheck
             e.A = Num(s, "attack", e.A, 0, Envelope.MaxA); e.D = Num(s, "decay", e.D, 0, Envelope.MaxD);
             e.S = Num(s, "sustain", e.S, 0, 1); e.R = Num(s, "release", e.R, 0, Envelope.MaxR);
             joinBox.SelectedIndex = (int)Num(s, "join", 0, 0, 2);
-            viewBox.SelectedIndex = (int)Num(s, "view", 0, 0, 1);
+            waveView.FitLoop = Num(s, "view", 0, 0, 1) == 1;
             channelBox.SelectedIndex = (int)Num(s, "channel", 0, 0, 16);
             transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
-            volume.Value = (int)Num(s, "volume", 60, 0, 100);
-            octaveBox.SelectedIndex = 5 + (int)Num(s, "octave", 0, -5, 5);
+            volume = Num(s, "volume", 60, 0, 100) / 100;
+            octaveBox.Value = (int)Num(s, "octave", 0, -9, 9);
             loopBox.SelectedIndex = (int)Num(s, "loop", 1, 0, 2);
-            wayBox.SelectedIndex = (int)Num(s, "looptype", 0, 0, 3);
+            sectionWay = (LoopWay)(int)Num(s, "looptype", 0, 0, 3);
+            wholeWay = (LoopWay)(int)Num(s, "looptypeall", 1, 1, 3);
+            loopOpen = loopBox.SelectedIndex != (int)LoopMode.Section || sectionWay != LoopWay.Saved;
+            ShowWays();
             previewCheck.Checked = Num(s, "preview", 1, 0, 1) == 1;
-            curveCheck.Checked = Num(s, "curved", 0, 0, 1) == 1;
+            bool curved = Num(s, "curved", 0, 0, 1) == 1;       // before 1.2 decay and release were both curved or both straight
+            e.Attack.Tension = Num(s, "attacktension", 0, -Curve.Max, Curve.Max);
+            e.Decay.Tension = Num(s, "decaytension", curved ? 6.907755 : 0, -Curve.Max, Curve.Max);
+            e.Release.Tension = Num(s, "releasetension", curved ? 6.907755 : 0, -Curve.Max, Curve.Max);
             velocityCheck.Checked = Num(s, "velocity", 1, 0, 1) == 1;
             tree.Editable = Num(s, "editing", 1, 0, 1) == 1;
+            tree.ShowHidden = Num(s, "hidden", 0, 0, 1) == 1;
+            Theme.Set((Look)(int)Num(s, "theme", 0, 0, 2));
             showHeads = Num(s, "playhead", 1, 0, 1) == 1;
             replaceC4 = Num(s, "replacec4", 0, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
@@ -650,6 +930,8 @@ namespace SampCheck
             newest = newest ?? "";
             s.TryGetValue("midi", out wantedDevice);
             wantedDevice = wantedDevice ?? "";
+            s.TryGetValue("output", out outputId); s.TryGetValue("outputname", out outputName);
+            outputId = outputId ?? ""; outputName = outputName ?? "";
             useMidi = Num(s, "usemidi", wantedDevice == "(none)" ? 0 : 1, 0, 1) == 1;        // 1.0 had "(none)" in the list instead
             return s;
         }
@@ -668,10 +950,14 @@ namespace SampCheck
             Action<string, object> put = (k, v) => lines.Add(k + "=" + Convert.ToString(v, CultureInfo.InvariantCulture));
             put("path", File.Exists(lastFile) ? lastFile : pathBox.Text);
             put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
-            put("curved", curveCheck.Checked ? 1 : 0); put("loop", loopBox.SelectedIndex); put("looptype", wayBox.SelectedIndex);
-            put("join", joinBox.SelectedIndex); put("view", viewBox.SelectedIndex); put("volume", volume.Value); put("octave", octaveBox.SelectedIndex - 5);
+            put("attacktension", e.Attack.Tension); put("decaytension", e.Decay.Tension); put("releasetension", e.Release.Tension);
+            put("loop", loopBox.SelectedIndex); put("looptype", (int)sectionWay); put("looptypeall", (int)wholeWay);
+            put("join", joinBox.SelectedIndex); put("view", waveView.FitLoop ? 1 : 0); put("volume", Math.Round(volume * 100)); put("octave", octaveBox.Value);
             put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            put("output", outputId); put("outputname", outputName);
             put("editing", tree.Editable ? 1 : 0);
+            put("hidden", tree.ShowHidden ? 1 : 0);
+            put("theme", (int)Theme.Choice);
             put("playhead", showHeads ? 1 : 0);
             put("replacec4", replaceC4 ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);

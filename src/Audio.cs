@@ -4,7 +4,14 @@ using System.Threading;
 
 namespace SampCheck
 {
-    /// <summary>Low-latency output to the default Windows playback device (WASAPI, shared mode).</summary>
+    /// <summary>A playback device, by the id Windows gives it.</summary>
+    public class Output
+    {
+        public string Id, Name;
+        public override string ToString() { return Name; }
+    }
+
+    /// <summary>Low-latency output to a Windows playback device (WASAPI, shared mode).</summary>
     public class AudioOut : IDisposable
     {
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
@@ -13,8 +20,16 @@ namespace SampCheck
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IMMDeviceEnumerator
         {
-            void EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
+            void EnumAudioEndpoints(int flow, int mask, out IMMDeviceCollection devices);
             void GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+            void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+        }
+
+        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceCollection
+        {
+            void GetCount(out int count);
+            void Item(int index, out IMMDevice device);
         }
 
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -67,9 +82,17 @@ namespace SampCheck
         readonly Engine engine;
         readonly Thread thread;
         volatile bool stop;
-        volatile string status = "Starting audio", problem = "";
+        volatile string status = "Starting audio", problem = "", pick = "", normal = "";
+        volatile Output[] outputs = new Output[0];
 
-        /// <summary>The device, its sample rate and the buffer.</summary>
+        /// <summary>The playback devices that are connected.</summary>
+        public Output[] Outputs { get { return outputs; } }
+        /// <summary>The id of the Windows default, or empty if there is none.</summary>
+        public string Default { get { return normal; } }
+        /// <summary>The id of the device to use, or empty for the Windows default, which also stands in while the picked one is gone.</summary>
+        public string Pick { get { return pick; } set { pick = value; } }
+
+        /// <summary>The sample rate and the buffer.</summary>
         public string Status { get { return status; } }
         /// <summary>Why there is no output, or empty.</summary>
         public string Problem { get { return problem; } }
@@ -78,8 +101,9 @@ namespace SampCheck
         {
             this.engine = engine;
             thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "Audio" };
-            thread.Start();
         }
+
+        public void Start() { thread.Start(); }
 
         public void Dispose() { stop = true; thread.Join(1000); }
 
@@ -87,21 +111,62 @@ namespace SampCheck
         {
             int index = 0;
             AvSetMmThreadCharacteristics("Pro Audio", ref index);
-            // If the device is unplugged or changed, pick up the new default one.
+            try { Look((IMMDeviceEnumerator)new DeviceEnumerator()); } catch (Exception) { }        // the watcher tries again
+            new Thread(Watch) { IsBackground = true, Name = "Playback devices" }.Start();
             while (!stop)
             {
-                try { Play(); }
+                try { Play(); continue; }       // it only returns to move to another device
                 catch (Exception e) { status = "No output, retrying"; problem = e.Message.Trim(); }
                 for (int i = 0; i < 10 && !stop; i++) Thread.Sleep(50);
             }
         }
 
-        static string DefaultId(IMMDeviceEnumerator devices, out IMMDevice device)
+        // Keeps up with devices that come and go. On its own thread, as asking for their names could hold up the sound.
+        void Watch()
         {
-            devices.GetDefaultAudioEndpoint(0, 0, out device);
-            string id;
-            device.GetId(out id);
-            return id;
+            IMMDeviceEnumerator devices = null;
+            while (!stop)
+            {
+                for (int i = 0; i < 20 && !stop; i++) Thread.Sleep(50);
+                try { Look(devices = devices ?? (IMMDeviceEnumerator)new DeviceEnumerator()); } catch (Exception) { devices = null; }
+            }
+        }
+
+        void Look(IMMDeviceEnumerator devices)
+        {
+            IMMDeviceCollection all;
+            devices.EnumAudioEndpoints(0, 1, out all);      // for playback, and connected
+            int count;
+            all.GetCount(out count);
+            var found = new Output[count];
+            for (int i = 0; i < count; i++)
+            {
+                IMMDevice device;
+                all.Item(i, out device);
+                found[i] = new Output();
+                device.GetId(out found[i].Id);
+                found[i].Name = NameOf(device);
+                Marshal.ReleaseComObject(device);
+            }
+            Marshal.ReleaseComObject(all);
+            string id = "";
+            try
+            {
+                IMMDevice device;
+                devices.GetDefaultAudioEndpoint(0, 0, out device);
+                device.GetId(out id);
+                Marshal.ReleaseComObject(device);
+            }
+            catch (COMException) { }        // there is none
+            outputs = found;
+            normal = id;
+        }
+
+        /// <summary>The device to play through: the picked one while it is there, or else the Windows default.</summary>
+        public static string Target(string pick, string normal, Output[] outputs)
+        {
+            foreach (Output o in outputs) if (o.Id == pick) return pick;
+            return normal;
         }
 
         // As Windows shows it, such as "Speakers (USB Audio)".
@@ -116,17 +181,19 @@ namespace SampCheck
                 string name = v.Type == 31 ? Marshal.PtrToStringUni(v.Value) : null;
                 PropVariantClear(ref v);
                 Marshal.ReleaseComObject(store);
-                if (!string.IsNullOrEmpty(name)) return name.Length > 45 ? name.Substring(0, 44) + "\u2026" : name;
+                if (!string.IsNullOrEmpty(name)) return name;
             }
             catch (Exception) { }       // the sound matters more than the name
-            return "Default device";
+            return "Unknown device";
         }
 
         unsafe void Play()
         {
             var devices = (IMMDeviceEnumerator)new DeviceEnumerator();
+            string id = Target(pick, normal, outputs);
+            if (id == "") throw new Exception("there is no playback device");
             IMMDevice device;
-            string id = DefaultId(devices, out device);
+            devices.GetDevice(id, out device);
             Guid clientId = typeof(IAudioClient).GUID, renderId = typeof(IAudioRenderClient).GUID;
             object o;
             device.Activate(ref clientId, 23, IntPtr.Zero, out o);
@@ -156,10 +223,9 @@ namespace SampCheck
                 var render = (IAudioRenderClient)o;
                 client.Start();
                 problem = "";
-                status = NameOf(device) + ", " + rate.ToString("N0") + " Hz, " + (size * 1000.0 / rate).ToString("0") + " ms buffer";
+                status = rate.ToString("N0") + " Hz, " + (size * 1000.0 / rate).ToString("0") + " ms buffer";
                 try
                 {
-                    DateTime check = DateTime.UtcNow.AddSeconds(1);
                     while (!stop)
                     {
                         if (!ready.WaitOne(2000)) throw new Exception("device stopped responding");
@@ -172,12 +238,7 @@ namespace SampCheck
                             engine.Render((float*)data, size - used, rate);
                             render.ReleaseBuffer(size - used, 0);
                         }
-                        if (DateTime.UtcNow > check)
-                        {
-                            check = DateTime.UtcNow.AddSeconds(1);
-                            IMMDevice now;
-                            if (DefaultId(devices, out now) != id) break;
-                        }
+                        if (Target(pick, normal, outputs) != id) break;
                     }
                 }
                 finally { try { client.Stop(); } catch { } Marshal.ReleaseComObject(render); Marshal.ReleaseComObject(client); }

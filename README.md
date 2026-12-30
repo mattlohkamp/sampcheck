@@ -12,13 +12,17 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
   ![A waveform with its loop highlighted, next to the file's details](docs/waveform.png)
 
+- Hit play to hear a sound go on until you stop it. The stop button (or Esc) cuts everything, stuck MIDI notes included.
 - Watch the playhead run through the waveform and spin around the loop.
-- You can click and drag a standard ADSR envelope or tweak the values manually.
+- Zoom in with the mouse wheel and drag to look around, right down to the single samples.
+- You can click and drag a standard ADSR envelope or tweak the values manually, and bend the attack, decay and release by the dots on their lines.
 
-  ![An ADSR envelope with draggable points, and sliders below it](docs/envelope.png)
+  ![An ADSR envelope with draggable points](docs/envelope.png)
 
 - Bounce or drop new files into an open folder and they just show up in the list.
 - Right-click any folder in Windows and pick "SampCheck Here" to start listening.
+- Pick what the sound comes out of, or let it follow Windows.
+- Goes light or dark along with Windows, or stays the way you set it.
 - Available as a normal install, or a portable version.
 - Supports WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
 - Choose how tiny low-rate samples are played/interpolated (nice smooth sines or crunchy/gritty hard lines)

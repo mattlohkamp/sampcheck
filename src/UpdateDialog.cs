@@ -7,7 +7,7 @@ using System.Windows.Forms;
 namespace SampCheck
 {
     /// <summary>Looks for a newer release, says what it found, and updates if asked to.</summary>
-    public class UpdateDialog : Form
+    public class UpdateDialog : Form, IThemed
     {
         // What it does to the world, so that the tests can stand in for it.
         public Func<Updates> Latest = Updates.Latest;
@@ -23,6 +23,7 @@ namespace SampCheck
         class Progress : Canvas
         {
             int percent;
+            public override void ApplyTheme() { base.ApplyTheme(); BackColor = Theme.Field; }
             public int Percent { get { return percent; } set { percent = value; Invalidate(); } }
             protected override void OnPaint(PaintEventArgs e)
             {
@@ -31,8 +32,8 @@ namespace SampCheck
         }
 
         readonly Label heading = new Label { AutoSize = true, Margin = new Padding(0, 0, 0, 6) };
-        readonly Label detail = new Label { AutoSize = true, Margin = new Padding(0), ForeColor = Theme.Dim };
-        readonly Progress bar = new Progress { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 6, BackColor = Theme.Field, Margin = new Padding(0, 12, 0, 0) };
+        readonly Label detail = new Label { AutoSize = true, Margin = new Padding(0) };
+        readonly Progress bar = new Progress { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 6, Margin = new Padding(0, 12, 0, 0) };
         readonly Button yes = Theme.Button(""), no = Theme.Button("");
         Action onYes;
         volatile bool closed;
@@ -45,7 +46,6 @@ namespace SampCheck
             Font = new Font("Segoe UI", 9f);
             heading.Font = new Font("Segoe UI Semibold", 11f);
             Text = "SampCheck update";
-            BackColor = Theme.Back; ForeColor = Theme.Text;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = ShowInTaskbar = ShowIcon = false;
             StartPosition = FormStartPosition.CenterParent;
@@ -56,7 +56,6 @@ namespace SampCheck
             foreach (Button b in new[] { no, yes })
             {
                 b.TabStop = true; b.Padding = new Padding(8, 1, 8, 1); b.Margin = new Padding(8, 0, 0, 0);
-                b.BackColor = Theme.Field; b.ForeColor = Theme.Text;
                 buttons.Controls.Add(b);
             }
             yes.TabIndex = 0; no.TabIndex = 1;
@@ -76,7 +75,8 @@ namespace SampCheck
             ResumeLayout(true);
         }
 
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.DarkTitle(this); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.Apply(this); }
+        public void ApplyTheme() { detail.ForeColor = Theme.Dim; }
         protected override void OnShown(EventArgs e) { base.OnShown(e); Check(); }
 
         void Say(string head, string text, string yesText, Action action, string noText)

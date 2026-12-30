@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace SampCheck
 {
@@ -28,7 +29,9 @@ namespace SampCheck
         readonly Engine engine;
         readonly Callback callback;     // kept in a field so it is not collected while Windows holds it
         IntPtr handle;
+        readonly bool[] held = new bool[128];       // the notes it has started
 
+        public bool IsOpen { get { return handle != IntPtr.Zero; } }
         public volatile int Channel = 0;        // 0 = all, otherwise 1 to 16
         public volatile int Transpose = 0;
         public volatile bool Velocity = true;
@@ -69,8 +72,15 @@ namespace SampCheck
             midiInReset(handle);
             midiInClose(handle);
             handle = IntPtr.Zero;
+            Release();
+        }
+
+        /// <summary>Lets go of its own notes and pedal. Anything else that sounds goes on.</summary>
+        public void Release()
+        {
             Last = "";
-            engine.AllOff();
+            engine.Pedal(false);
+            for (int i = 0; i < held.Length; i++) if (held[i]) { held[i] = false; engine.NoteOff(i); }
         }
 
         public void Dispose() { Close(); }
@@ -87,12 +97,88 @@ namespace SampCheck
             int note = a + Transpose;
             if (status == 0x90 && b > 0)
             {
+                if (note >= 0 && note < 128) held[note] = true;
                 engine.NoteOn(note, Velocity ? b / 127.0 : 1);
                 Last = Wave.NoteName(note) + ", velocity " + b + ", channel " + channel;
             }
-            else if (status == 0x80 || status == 0x90) engine.NoteOff(note);
+            else if (status == 0x80 || status == 0x90) { if (note >= 0 && note < 128) held[note] = false; engine.NoteOff(note); }
             else if (status == 0xB0 && a == 64) engine.Pedal(b >= 64);
             else if (status == 0xB0 && (a == 120 || a == 123)) engine.AllOff();
         }
+    }
+
+    /// <summary>
+    /// Settles which SampCheck window has a MIDI device when several are open: the one that was used last.
+    /// They tell each other with window messages, which a window of its own receives, so that they need not know of each other.
+    /// </summary>
+    public class MidiTurn : NativeWindow, IDisposable
+    {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr from, IntPtr used);
+
+        readonly Action take, give;
+        readonly int given = RegisterWindowMessage("SampCheck MIDI given");
+        int mine, free;         // the messages for this device: it is mine now, and nobody has it any more
+        string device;
+        int used = Environment.TickCount;
+
+        /// <summary>Whether another window has the device.</summary>
+        public bool Waiting { get; private set; }
+
+        /// <summary>Take is called when the device may have come free, and give when another window wants it.</summary>
+        public MidiTurn(Action take, Action give)
+        {
+            this.take = take; this.give = give;
+            CreateHandle(new CreateParams { Caption = "SampCheck MIDI" });
+        }
+
+        static void Tell(IntPtr window, int message, IntPtr from, int used) { PostMessage(window, message, from, (IntPtr)used); }
+        void TellAll(int message) { Tell((IntPtr)0xFFFF, message, Handle, used); }
+
+        /// <summary>Which device this window wants from now on, or null for none.</summary>
+        public void Want(string name)
+        {
+            if (device != null && device != name && !Waiting) TellAll(free);
+            device = name;
+            Waiting = false;
+            if (name == null) return;
+            mine = RegisterWindowMessage("SampCheck MIDI mine: " + name);
+            free = RegisterWindowMessage("SampCheck MIDI free: " + name);
+            TellAll(mine);
+        }
+
+        /// <summary>The user has gone to this window, so it comes before the others.</summary>
+        public void Use()
+        {
+            used = Environment.TickCount;
+            if (device == null) return;
+            Waiting = false;
+            TellAll(mine);
+            take();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (device != null && m.WParam != Handle)
+            {
+                if (m.Msg == mine)
+                {
+                    int later = (int)m.LParam.ToInt64() - used;
+                    if (later > 0 || (later == 0 && m.WParam.ToInt64() > Handle.ToInt64()))
+                    {
+                        Waiting = true;
+                        give();
+                        Tell(m.WParam, given, Handle, used);
+                    }
+                    else Tell(m.WParam, mine, Handle, used);       // that one was used before this one
+                    return;
+                }
+                if (m.Msg == free && Waiting) { Waiting = false; TellAll(mine); take(); return; }
+                if (m.Msg == given && !Waiting) { take(); return; }
+            }
+            base.WndProc(ref m);
+        }
+
+        public void Dispose() { Want(null); DestroyHandle(); }
     }
 }
