@@ -55,35 +55,45 @@ namespace SampCheck
         }
     }
 
-    /// <summary>A pixel music note, flat for the NES and shaded for the SNES. It hops while something plays.</summary>
+    /// <summary>A block with what the console calls its samples in pixel letters: DPCM for the NES, and BRR with a note for the SNES, which is shaded. It hops from side to side while something plays.</summary>
     public class Hopper : Canvas
     {
-        static readonly string[] Shape = { "...########", "...########", "...#......#", "...#......#", "...#......#", ".###...####", "####...####", "####...####", ".##.....##." };
-        bool shaded; int height;
-        public Hopper() { Dock = DockStyle.None; Anchor = AnchorStyles.Left; Margin = new Padding(3, 0, 3, 0); Size = new Size(26, 22); }
+        const int Side = 13;        // four letters of 5 by 5, with a dot around each
+        static readonly string[]
+            Dpcm = { "####. ####.", "#...# #...#", "#...# ####.", "#...# #....", "####. #....", "", ".#### #...#", "#.... ##.##", "#.... #.#.#", "#.... #...#", ".#### #...#" },
+            Brr = { "####. ####.", "#...# #...#", "####. ####.", "#...# #..#.", "####. #...#", "", "####. ..##.", "#...# ..#.#", "####. ..#..", "#..#. ###..", "#...# ###.." };
+        static readonly int[] Across = { 0, -1, -2, -1, 0, 1, 2, 1 }, Up = { 0, 2, 3, 2, 0, 2, 3, 2 };
+        bool shaded; int step;
+        public Hopper() { Dock = DockStyle.None; Anchor = AnchorStyles.Left; Margin = new Padding(3, 0, 3, 0); Size = new Size(30, 29); }
 
         public bool Shaded { set { if (shaded != value) { shaded = value; Invalidate(); } } }
 
         /// <summary>Time is in milliseconds.</summary>
         public void Hop(bool playing, int time)
         {
-            int now = playing ? new[] { 0, 1, 2, 2, 1, 0 }[(time & int.MaxValue) / 70 % 6] : 0;
-            if (now != height) { height = now; Invalidate(); }
+            int now = playing ? (time & int.MaxValue) / 80 % Up.Length : 0;
+            if (now != step) { step = now; Invalidate(); }
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            int dot = Math.Max(1, Math.Min(Width / Shape[0].Length, Height / (Shape.Length + 2))), x = (Width - dot * Shape[0].Length) / 2, y = Height - dot * (Shape.Length + height);
-            using (var body = new SolidBrush(shaded ? Color.FromArgb(140, 118, 204) : Color.FromArgb(216, 72, 56)))
-            using (var light = new SolidBrush(Color.FromArgb(200, 186, 242)))
-            using (var dark = new SolidBrush(Color.FromArgb(88, 68, 150)))
-                for (int r = 0; r < Shape.Length; r++)
-                    for (int c = 0; c < Shape[r].Length; c++)
-                    {
-                        if (Shape[r][c] != '#') continue;
-                        bool above = r > 0 && Shape[r - 1][c] == '#', below = r + 1 < Shape.Length && Shape[r + 1][c] == '#';
-                        e.Graphics.FillRectangle(!shaded ? body : !above ? light : !below ? dark : body, x + c * dot, y + r * dot, dot, dot);
-                    }
+            int dot = Math.Max(1, Math.Min(Width * 2 / 30, Height * 2 / 29)), unit = Math.Max(1, dot / 2), all = Side * dot;
+            int x = (Width - all) / 2 + Across[step] * unit, y = Height - all - Up[step] * unit;
+            string[] text = shaded ? Brr : Dpcm;
+            Color body = shaded ? Color.FromArgb(112, 90, 182) : Color.FromArgb(200, 56, 44);
+            using (var fill = new SolidBrush(body))
+            using (var light = new SolidBrush(Color.FromArgb(166, 148, 222)))
+            using (var dark = new SolidBrush(Color.FromArgb(76, 58, 136)))
+            using (var ink = new SolidBrush(Color.FromArgb(255, 244, 224)))
+            {
+                // without its corners
+                e.Graphics.FillRectangle(fill, x + dot, y, all - 2 * dot, all);
+                e.Graphics.FillRectangle(fill, x, y + dot, all, all - 2 * dot);
+                if (shaded) { e.Graphics.FillRectangle(light, x + dot, y, all - 2 * dot, dot); e.Graphics.FillRectangle(dark, x + dot, y + all - dot, all - 2 * dot, dot); }
+                for (int r = 0; r < text.Length; r++)
+                    for (int c = 0; c < text[r].Length; c++)
+                        if (text[r][c] == '#') e.Graphics.FillRectangle(ink, x + (c + 1) * dot, y + (r + 1) * dot, dot, dot);
+            }
         }
     }
 
