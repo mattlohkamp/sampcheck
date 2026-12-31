@@ -145,6 +145,24 @@ class T {
     Ok(NoteKeys.Scan((IntPtr)0x5A,(IntPtr)unchecked((int)0xC02C0001))==0x2C,"letting go is the same key as pressing");
     Ok(key(0x20,0)==-1&&NoteKeys.Scan((IntPtr)0x20,(IntPtr)1)==0x39,"a key sent without its place is looked up");
     }
+    if(part=="thin"){
+    // noise is the hardest case, with loops of odd and tiny lengths, each way round. Levels are compared with the slow way, over the start, the seams and the end.
+    var rt=new Random(7);double worst=-999;
+    foreach(int n in new[]{5003,40})foreach(int lp in new[]{0,1,3,37,4001})foreach(var way in new[]{LoopWay.Forward,LoopWay.PingPong,LoopWay.Backward}){if(lp>n||(lp==0&&way!=LoopWay.Forward))continue;
+      var tw=new Wave{Rate=192000,Data=new float[n],Right=new float[n]};for(int i=0;i<n;i++){tw.Data[i]=(float)(rt.NextDouble()*2-1);tw.Right[i]=(float)(rt.NextDouble()*2-1);}if(lp>0){tw.LoopStart=n-lp;tw.LoopEnd=n-1;if(n>5000&&lp<4000){tw.LoopStart-=500;tw.LoopEnd-=500;}}
+      int w1,l1,t1;tw.Unfold(LoopMode.Section,way,out w1,out l1,out t1);var th=new Thin(tw,w1,l1,t1);th.Make(3);
+      foreach(double step in new[]{4,5.3,7.99,8,11.7,16,23}){double err=0,all=0;for(double q=0;q<(l1==0?w1:w1+3*l1+2000);q+=step/3){double r1,r2,a1=Reader.At(tw.Data,tw.Right,w1,l1,q,step,Join.Smooth,out r1,t1),a2=th.At(Thin.LevelFor(step),q,step,out r2);err+=(a1-a2)*(a1-a2)+(r1-r2)*(r1-r2);all+=1;}
+        double db=10*Math.Log10(err/all/2/.333+1e-30);if(db>-65)Console.WriteLine("  "+n+" loop "+lp+" "+way+" step "+step+": "+db.ToString("0"));worst=Math.Max(worst,db);}}
+    Ok(worst<-65,"high notes from the copies match the slow way, with any loop: "+worst.ToString("0")+" dB");
+    // through the engine, turned on in the middle of a note
+    string tp=Path.Combine(d,"high.wav");Sounds.Write(tp,192000,2,16,false,Sounds.Fill(76800,i=>.5*Math.Sin(2*Math.PI*(i%2==0?200:500)*(i/2)/192000.0)),0,38399);var hw=Wave.Load(tp);
+    en=new Engine();en.Env.D=0;en.Env.S=1;en.Volume=1;en.Wave=hw;hw.Root=60;en.NoteOn(84,1);var off=Run(en,R,R);
+    en=new Engine();en.Env.D=0;en.Env.S=1;en.Volume=1;en.Wave=hw;en.NoteOn(84,1);var on1=Run(en,4800,R);en.Light=true;var on2=Run(en,480,R);System.Threading.Thread.Sleep(1500);var on3=Run(en,R-5280,R);
+    double most=0;for(int i=0;i<R;i++)most=Math.Max(most,Math.Abs(off[i]-(i<4800?on1[i]:i<5280?on2[i-4800]:on3[i-5280])));Ok(most<.001,"switching over in the middle of a note can't be heard: "+most.ToString("0.000000"));
+    var lone=new Thin(hw,38400,38400,int.MaxValue);Ok(lone.Want(2)<=2&&System.Threading.SpinWait.SpinUntil(()=>lone.Ready==2,5000),"copies are made in the background, no more than needed");
+    var gone=new Thin(hw,38400,38400,int.MaxValue);gone.Drop();gone.Make(3);Ok(gone.Ready==0&&gone.Want(3)==0,"and not at all once another file is picked");
+    en=new Engine();en.Env.S=1;en.Light=true;en.Wave=hw;hw.LoopCount=2;en.NoteOn(108,1);y=Run(en,R,R);Ok(en.VoiceCount==0,"a loop with a play count still ends");
+    }
     if(part=="ways"){
     var four=new Wave{Rate=R,Data=new float[]{0,1,2,3,9},LoopStart=1,LoopEnd=3};int wr,le,tu;
     Func<LoopMode,LoopWay,string> seq=(lm,lw)=>{four.Unfold(lm,lw,out wr,out le,out tu);string q="";for(int i=0;i<14;i++)q+=Reader.At(four.Data,wr,le,i,1,Join.Steps,tu);return q;};
@@ -191,6 +209,8 @@ class T {
     en=new Engine();en.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));en.NoteOn(60,1);float[] same;y=Run(en,R/4,R,out same);agree=true;for(int i=0;i<y.Length;i++)agree&=y[i]==same[i];Ok(agree,"mono plays the same on both sides");
     }
     if(part=="speed"){
+    string hp=Path.Combine(d,"fast192.wav");Sounds.Write(hp,192000,2,16,false,Sounds.Fill(768000,i=>.5*Math.Sin(i/50.0)),0,383999);Console.WriteLine("  core time, 192 kHz in stereo, dynamic sample rate off and on:");
+    foreach(bool lt in new[]{false,true}){en=new Engine{Light=lt};en.Env.S=1;en.Wave=Wave.Load(hp);en.Wave.Root=60;for(int i=0;i<8;i++)en.NoteOn(84-i,1);Run(en,4800,R);System.Threading.Thread.Sleep(1500);var t=Stopwatch.StartNew();Run(en,R,R);Console.WriteLine("  8 voices from C6: {0:0}% of one core",t.ElapsedMilliseconds/10.0);}
     foreach(string sp in new[]{"pulse50-128.wav","fast.wav"}){if(sp=="fast.wav"){Sounds.Write(Path.Combine(d,sp),33488,2,8,false,Sounds.Fill(256,i=>(i/2<64?1:-1)*(i%2==0?1:.5)),0,127);Console.WriteLine("  core time in stereo:");}
     foreach(int note in new[]{60,96}){en=new Engine();en.Env.S=1;en.Wave=Wave.Load(Path.Combine(d,sp));for(int i=0;i<16;i++)en.NoteOn(note-i,1);Run(en,4800,R);var t=Stopwatch.StartNew();Run(en,R,R);Console.WriteLine("  16 voices from {0}: {1:0}% of one core",Wave.NoteName(note),t.ElapsedMilliseconds/10.0);}}
     }

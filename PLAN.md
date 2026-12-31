@@ -6,7 +6,6 @@ See the README for what works today.
 
 ## Next
 
-- Keep high sample rates affordable: 8 notes from a 192 kHz file, two octaves up, took about 60% of the available time.
 - Test on Windows without the Media Feature Pack (N editions), which FLAC, MP3, M4A, AAC and WMA depend on, and on high-DPI screens.
 
 ## Later

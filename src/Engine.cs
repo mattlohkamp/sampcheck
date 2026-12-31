@@ -118,6 +118,36 @@ namespace SampCheck
             return sum * cut;
         }
 
+        /// <summary>The filter's weight this many samples from its middle.</summary>
+        public static double Weight(double x) { return x >= Zero ? 0 : Table[(int)Math.Round(x * Res)]; }
+
+        /// <summary>Smooth interpolation from every gap-th sample only, for Thin. The first lead samples come before position 0.</summary>
+        internal static double Every(float[] d, float[] r, int lead, int wrap, int len, int gap, double pos, double step, out double right)
+        {
+            right = 0;
+            double cut = 1 / Math.Min(step, 16), half = Zero / cut;
+            long first = (long)Math.Ceiling(Math.Max(pos - half, -lead) / gap) * gap, last = (long)Math.Floor(pos + half);
+            if (len == 0) last = Math.Min(last, wrap - 1);
+            if (first > last) return 0;
+            long at = first < wrap ? first : wrap - len + (first - wrap) % len;
+            double sum = 0, other = 0;
+            for (long k = first; k <= last; k += gap)
+            {
+                double x = Math.Abs(pos - k) * cut * Res;
+                int xi = (int)x;
+                if (xi < Zero * Res)
+                {
+                    double weight = Table[xi] + (Table[xi + 1] - Table[xi]) * (x - xi);
+                    sum += d[at + lead] * weight;
+                    if (r != null) other += r[at + lead] * weight;
+                }
+                at += gap;
+                if (at >= wrap && len > 0) at = wrap - len + (at - wrap) % len;
+            }
+            right = other * cut * gap;
+            return sum * cut * gap;
+        }
+
         static double Get(float[] d, long i, int wrap, int len, int turn, long stop)
         {
             if (i < 0) return 0;
@@ -140,6 +170,7 @@ namespace SampCheck
         class Voice
         {
             public Wave Wave;
+            public Thin Thin;                   // null if the loop has a play count, which it can't do
             public bool Pedal;
             public int Wrap, Length, Turn;     // the loop, as Reader.At takes it
             public long Stop;                   // where the loop is over
@@ -154,6 +185,7 @@ namespace SampCheck
         readonly List<Voice> voices = new List<Voice>();
         readonly bool[] down = new bool[128];
         Wave wave;
+        Thin thin;              // for the wave with the loop that was last played
         bool pedal;
 
         public readonly Envelope Env = new Envelope();
@@ -161,11 +193,12 @@ namespace SampCheck
         public volatile LoopMode Loop = LoopMode.Section;
         public volatile LoopWay Way = LoopWay.Saved;
         public volatile float Volume = 0.4f;
+        public volatile bool Light;         // play high notes from smoothed copies, which is quicker. See Thin.
 
         public Wave Wave
         {
             get { return wave; }
-            set { lock (gate) { AllOff(); wave = value; } }
+            set { lock (gate) { AllOff(); if (thin != null) thin.Drop(); thin = null; wave = value; } }
         }
 
         public bool IsDown(int note) { return down[note]; }
@@ -204,9 +237,14 @@ namespace SampCheck
             int wrap, length, turn;
             wave.Unfold(Loop, Way, out wrap, out length, out turn);
             long stop = wave.LoopStop(Loop, Way);
+            if (thin == null || !thin.Fits(wrap, length, turn))
+            {
+                if (thin != null) thin.Drop();
+                thin = new Thin(wave, wrap, length, turn);
+            }
             var v = new Voice
             {
-                Wave = wave, Wrap = wrap, Length = length, Turn = turn, Stop = stop,
+                Wave = wave, Thin = stop == long.MaxValue ? thin : null, Wrap = wrap, Length = length, Turn = turn, Stop = stop,
                 End = length == 0 ? wave.Data.Length : stop == long.MaxValue ? double.PositiveInfinity : (double)stop + wave.Data.Length - turn,
                 Note = note, Gain = velocity * velocity,
                 Ratio = wave.Rate * Math.Pow(2, (note - wave.Root) / 12)
@@ -277,11 +315,13 @@ namespace SampCheck
                     Voice v = voices[n];
                     double step = v.Ratio / rate;
                     bool alive = true;
+                    int level = Light && join == Join.Smooth && v.Thin != null ? Thin.LevelFor(step) : 0;
+                    if (level > 0) level = v.Thin.Want(level);
                     for (int i = 0; i < frames; i++)
                     {
                         if (v.Hold >= 0 && v.Stage > 0 && v.Stage < 3 && (v.Hold -= 1.0 / rate) <= 0) { Release(v, -1); v.Hold = 0; }
                         if (!Advance(v, rate) || v.Pos > v.End + 16) { alive = false; break; }
-                        double right, left = Reader.At(v.Wave.Data, v.Wave.Right, v.Wrap, v.Length, v.Pos, step, join, out right, v.Turn, v.Stop), gain = v.Level * v.Gain * volume;
+                        double right, left = level > 0 ? v.Thin.At(level, v.Pos, step, out right) : Reader.At(v.Wave.Data, v.Wave.Right, v.Wrap, v.Length, v.Pos, step, join, out right, v.Turn, v.Stop), gain = v.Level * v.Gain * volume;
                         output[i * 2] += (float)(left * gain);
                         output[i * 2 + 1] += (float)((v.Wave.Right == null ? left : right) * gain);
                         v.Pos += step;

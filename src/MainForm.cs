@@ -561,6 +561,9 @@ namespace SampCheck
             var playhead = new ToolStripMenuItem("Show the playhead in the waveform") { Checked = showHeads };
             playhead.Click += delegate { showHeads = !showHeads; };
             menu.Items.Insert(menu.Items.Count - 1, playhead);
+            var light = new ToolStripMenuItem("Dynamic sample rate (turn on if high notes crackle)") { Checked = engine.Light };
+            light.Click += delegate { engine.Light = !engine.Light; };
+            menu.Items.Insert(menu.Items.Count - 1, light);
             var theme = new ToolStripMenuItem("Theme");
             string[] looks = { "Same as Windows", "Light", "Dark" };
             for (int i = 0; i < looks.Length; i++)
@@ -920,6 +923,7 @@ namespace SampCheck
             Theme.Set((Look)(int)Num(s, "theme", 0, 0, 2));
             showHeads = Num(s, "playhead", 1, 0, 1) == 1;
             replaceC4 = Num(s, "replacec4", 0, 0, 1) == 1;
+            engine.Light = Num(s, "dynamicrate", 0, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
             lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
             s.TryGetValue("newest", out newest);
@@ -956,6 +960,7 @@ namespace SampCheck
             put("theme", (int)Theme.Choice);
             put("playhead", showHeads ? 1 : 0);
             put("replacec4", replaceC4 ? 1 : 0);
+            put("dynamicrate", engine.Light ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
