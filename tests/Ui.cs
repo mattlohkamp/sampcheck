@@ -90,6 +90,7 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   Ok(t.TopPath==topped&&Array.IndexOf(wasOpen2,Path.Combine(dir,"drums"))>Array.IndexOf(wasOpen2,dir),"the list says what is open and how far it is scrolled");
   using(var t2=new FolderTree()){var form2=new Form{ClientSize=new Size(300,200)}; form2.Controls.Add(t2); hh=form2.Handle; hh=t2.Handle; int p2=0; t2.FilePicked+=x=>p2++; t2.PutBack(wasOpen2,topped); Ok(string.Join("|",t2.OpenFolders)==string.Join("|",wasOpen2)&&t2.TopPath==topped&&p2==0,"a new one opens and scrolls the same way, and plays nothing");
     string at2=t2.TopPath; t2.PutBack(new[]{Path.Combine(dir,"gone"),"Q","\\\\nowhere\\share"},Path.Combine(dir,"gone","y.wav")); Ok(t2.TopPath==at2,"what is gone is skipped");}
+  File.SetAttributes(Path.Combine(dir,"drums"),FileAttributes.Hidden); using(var t3=new FolderTree()){var form3=new Form{ClientSize=new Size(300,200)}; form3.Controls.Add(t3); hh=form3.Handle; hh=t3.Handle; t3.PutBack(wasOpen2,topped); Ok(t3.OpenFolders.Length==wasOpen2.Length&&t3.TopPath==topped,"a hidden folder that was open is opened too");} File.SetAttributes(Path.Combine(dir,"drums"),FileAttributes.Normal);
   for(int i=0;i<60;i++) File.Delete(Path.Combine(dir,"drums","x"+i+".wav")); t.Go(dir); was=picks;
   // drives that come and go
   Func<string> tops=()=>{var s1=""; foreach(TreeNode n in t.Nodes) s1+=n.Text[0]; return s1;}; string real=tops(); var hidden=t.Drives; string home=Path.GetPathRoot(dir); was=picks;

@@ -629,8 +629,15 @@ namespace SampCheck
             {
                 foreach (string path in open)
                 {
-                    TreeNode n = Listed(path);
-                    if (n != null && !n.IsExpanded && n.Nodes.Count > 0 && !IsRemote(path)) n.Expand();
+                    if (IsRemote(path)) continue;
+                    TreeNode n = Listed(path), above = n == null ? Listed(Path.GetDirectoryName(path) ?? "") : null;
+                    if (above != null && above.IsExpanded && Directory.Exists(path))       // a hidden folder that was opened by its path
+                    {
+                        Entry loose = AddFolder(above.Nodes, Path.GetFileName(path), path);
+                        loose.Loose = true;
+                        n = loose;
+                    }
+                    if (n != null && !n.IsExpanded && n.Nodes.Count > 0) n.Expand();
                 }
             }
             finally { EndUpdate(); quiet = was; }
