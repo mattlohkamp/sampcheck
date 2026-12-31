@@ -2,28 +2,27 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.3.0] - Unreleased
+## [1.3.0] - 2026-12-31
 
 ### Added
 
-- Click the name of the open sound for a list of the ones you played recently. Under Options, choose whether SampCheck remembers the list, forgets it on close or never keeps one.
-- A few demo loops to play with, in SampCheckSamples at the top of the folder list.
-- Hear a sound as it would be on a SNES: pick "Gaussian (SNES BRR)" from the interpolation list. The details show its size there, and whether its loop fits. The file itself never changes.
-- Hear a sound as it would be at best on the NES: pick "NES DPCM" from the same list. Every key gets its own sample at full speed, imported the way FamiTracker does it. It plays one note at a time, unless you unlock that under Options. There is no glide, and the envelope sounds as if it were baked into the samples. Click the loop button to choose between notes that hold, one sample of up to a second, and just the loop without its attack. Notes below the details say what had to give, such as a loop that is too long.
-- Mono, next to the MIDI settings: plays one note at a time, and slides between notes you hold together. Set how long the glide takes, or 0 for none.
-- More kinds of interpolation: Gaussian, much like the SNES, plus Cubic and Cosine. Amiga style and Clean steps take extra processing, so turn them on under Options first.
-- SampCheck opens where you left it: the same size and place, maximized or not, with the same folders open, and the folder list and waveform showing the same part.
-- "Dynamic sample rate", under Options, is experimental. Turn it on if high notes crackle, mostly with 96 or 192 kHz files. It takes some extra memory.
+- **SNES mode:** pick "Gaussian (SNES BRR)" from the interpolation list to hear a sound as it would come out on a SNES. The details show its size there, and whether its loop fits.
+- **NES mode:** pick "NES DPCM" to hear a sound as it would be at best on the NES, with a full-speed sample for every key. The loop button chooses between notes that hold, a single sample of up to a second, and just the loop. It plays one note at a time, unless you unlock that under Options.
+- **Mono:** plays one note at a time and glides between notes you hold together. Set the glide to 0 for none.
+- **More interpolation:** Gaussian, Cubic and Cosine. Amiga style and Clean steps take extra processing, so turn them on under Options first.
+- **Recently played:** click the name of the open sound to get back to an earlier one, or pick `<no sample>` to close it. Under Options, choose whether SampCheck remembers the list, forgets it on close or never keeps one.
+- **Demo loops:** a few to play with, in SampCheckSamples at the top of the folder list.
+- **Right where you left off:** SampCheck opens with the same window, the same open folders, and the list and waveform showing the same part.
+- **Better MIDI device names** (experimental, under Options): adds the brand and model to names like "USB O2".
+- **Dynamic sample rate** (experimental, under Options): turn it on if high notes crackle, mostly with 96 or 192 kHz files. It takes some extra memory.
 
 ### Changed
 
-- The loop in the waveform is grey while it isn't used.
-- "Use better MIDI device names", under Options, adds the brand and model to names like "USB O2". It is experimental, and off unless you turn it on. The list of devices is now only as wide as it needs to be.
-- Close the open sound with "<no sample>", at the bottom of the list under its name.
 - The path box has an x to clear it, and turns red for a moment when a path can't be opened.
 - Tab to a number to select it, so you can type one value after another.
-- Poly/mono, transpose and octave sit right next to the MIDI settings.
+- Poly/mono, transpose and octave sit right next to the MIDI settings, and the list of devices is only as wide as it needs to be.
 - The list of interpolation goes from the softest to the crunchiest.
+- The loop in the waveform is grey while it isn't used.
 - On N editions of Windows, the message about the missing Media Feature Pack says where to get it.
 
 ### Fixed

@@ -13,6 +13,7 @@ See the README for what works today.
 - Play on through what comes after the loop when a note is let go, for sounds with an attack, a loop and a release.
 - Read which interpolation a sound is meant for from the file itself, as a number: 0 for steps, 1 for straight, 2 for smooth, with room for more. The `smpl` chunk of a WAV has space at its end for a sampler's own data.
 - A built-in FLAC reader, so that FLAC plays on N editions of Windows without the Media Feature Pack.
+- Open `.brr` and `.dmc` files, the SNES's and NES's own samples. Both are already decoded for the console modes. Neither says its rate or root note, and a `.dmc` can't say whether it loops, so those need a sensible guess and a way to change it.
 
 ## Not planned
 
