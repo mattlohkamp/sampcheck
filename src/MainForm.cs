@@ -63,6 +63,7 @@ namespace SampCheck
         LoopWay sectionWay, wholeWay;       // the whole file has no saved way, so each keeps its own
         double volume;                      // 0 to 1, as its box shows it
         readonly ToolTip tips = Theme.Tips();
+        readonly Recent recent = new Recent();
         string lastFile = "", error = "", wantedDevice = "", outputId = "", outputName = "", outputsShown = "";
         bool loading = true;
         const double PreviewTime = 2;
@@ -111,6 +112,8 @@ namespace SampCheck
             playButton.Margin = new Padding(0, 1, 0, 1); playButton.Enabled = false;
             Build();
             title.Font = new Font("Segoe UI Semibold", 11f);
+            title.Padding = new Padding(0, 0, Arrow, 0); title.Cursor = Cursors.Hand;
+            tips.SetToolTip(title, "Recently played");
             tree.Samples = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SampCheckSamples");
             info.Font = new Font("Consolas", 9f);
             ResumeLayout(true);
@@ -237,7 +240,7 @@ namespace SampCheck
             waveView.Inset(Row_(playButton, loopButton, loopBox, wayBox, resetButton), true, true);
             waveView.Inset(Row_(zoomButton), true);
             // The title covers no more of the waveform than it needs, and stops short of the list.
-            EventHandler fit = delegate { title.Size = new Size(Math.Max(0, Math.Min(TextRenderer.MeasureText(title.Text, title.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 8, waveView.Width - join.Width - 12)), title.Text == "" ? 0 : join.Height); };
+            EventHandler fit = delegate { title.Size = new Size(Math.Max(0, Math.Min(TextRenderer.MeasureText(title.Text, title.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 8 + Arrow, waveView.Width - join.Width - 12)), title.Text == "" ? 0 : join.Height); };
             title.TextChanged += fit; title.FontChanged += fit; waveView.SizeChanged += fit; join.SizeChanged += fit;
             // What is right of the line works for the computer keyboard too. The device list gives way when the window is narrow.
             line = new Panel { Width = 1, Height = 22, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 0, 0) };
@@ -343,12 +346,15 @@ namespace SampCheck
         void Wire()
         {
             tree.FilePicked += LoadFile;
+            title.Paint += (o, e) => PaintArrow(e.Graphics);
+            title.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) ShowRecent(); };
             tree.FileChanged += path => { bool was = quiet; quiet = true; LoadFile(path); quiet = was; reloaded = true; };       // nobody picked it, so it is not played
             tree.Keys = this;
             updateLink.LinkClicked += delegate { ShowUpdateDialog(); };
             tree.Failed += message => error = message;
             tree.Renamed += (from, to) =>
             {
+                recent.Rename(from, to);
                 if (lastFile == from) { lastFile = to; title.Text = Path.GetFileName(to); }
                 else if (lastFile.StartsWith(from + "\\")) lastFile = to + lastFile.Substring(from.Length);
                 if (lastFile != "") tree.Watch(lastFile);
@@ -581,6 +587,42 @@ namespace SampCheck
             menu.Show(button, 0, button.Height);
         }
 
+        static readonly float Unit = SystemInformation.SmallIconSize.Width / 16f;      // one design pixel at the current display scale
+        // How much room the title leaves for the arrow that shows it opens a list.
+        static readonly int Arrow = (int)(16 * Unit);
+
+        void PaintArrow(Graphics g)
+        {
+            if (recent.Paths.Length == 0) return;
+            float u = Unit, x = title.Width - 10 * u, y = title.Height / 2f;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var pen = new Pen(Theme.Dim, 1.5f * u)) g.DrawLines(pen, new[] { new PointF(x - 4 * u, y - 1.5f * u), new PointF(x, y + 2.5f * u), new PointF(x + 4 * u, y - 1.5f * u) });
+        }
+
+        /// <summary>The sounds that were opened last, each with the folder it is in.</summary>
+        void ShowRecent()
+        {
+            string[] paths = recent.Paths;
+            if (paths.Length == 0) return;
+            var menu = new ContextMenuStrip();
+            foreach (string p in paths)
+            {
+                string path = p;
+                menu.Items.Add(new ToolStripMenuItem(Path.GetFileName(path).Replace("&", "&&"), null, delegate { OpenRecent(path); })
+                    { ShortcutKeyDisplayString = Path.GetFileName(Path.GetDirectoryName(path)), ToolTipText = path, Checked = string.Equals(path, lastFile, StringComparison.OrdinalIgnoreCase) });
+            }
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("Clear this list", null, delegate { recent.Clear(); title.Invalidate(); }));
+            menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
+            menu.Show(title, 0, title.Height);
+        }
+
+        void OpenRecent(string path)
+        {
+            Go(path);
+            if (error != "" && !File.Exists(path)) recent.Remove(path);
+        }
+
         void Browse()
         {
             string at = File.Exists(pathBox.Text) ? Path.GetDirectoryName(pathBox.Text) : pathBox.Text;
@@ -638,6 +680,7 @@ namespace SampCheck
             engine.Wave = w;
             if (w != null)
             {
+                recent.Add(lastFile); title.Invalidate();
                 if (playLoaded) engine.Preview(PreviewTime);
                 ShowInfo(w);
                 error = "";
@@ -927,6 +970,7 @@ namespace SampCheck
             engine.Light = Num(s, "dynamicrate", 0, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
             lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
+            for (int i = Recent.Most - 1; i >= 0; i--) { string path; if (s.TryGetValue("recent" + i, out path) && path != "") recent.Add(path); }
             s.TryGetValue("newest", out newest);
             newest = newest ?? "";
             s.TryGetValue("midi", out wantedDevice);
@@ -964,6 +1008,8 @@ namespace SampCheck
             put("dynamicrate", engine.Light ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);
+            string[] paths = recent.Paths;
+            for (int i = 0; i < paths.Length; i++) put("recent" + i, paths[i]);
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }

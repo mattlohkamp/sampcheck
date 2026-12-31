@@ -137,6 +137,11 @@ class T {
     if(part=="midi"){var outs=new[]{new Output{Id="a"},new Output{Id="b"}};
       Ok(AudioOut.Target("","a",outs)=="a"&&AudioOut.Target("b","a",outs)=="b","plays through the picked device, or the Windows default");
       Ok(AudioOut.Target("c","a",outs)=="a"&&AudioOut.Target("c","",new Output[0])=="","the default stands in for one that is unplugged");}
+    if(part=="recent"){
+    var rc=new Recent();for(int i=0;i<25;i++)rc.Add(@"C:\s\"+i+".wav");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"C:\s\24.wav","the newest come first, and the oldest drop off");
+    rc.Add(@"c:\S\20.WAV");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"c:\S\20.WAV"&&Array.FindAll(rc.Paths,q=>q.EndsWith("20.wav",StringComparison.OrdinalIgnoreCase)).Length==1,"one opened again moves up, and is there once");
+    rc.Clear();rc.Add(@"C:\sub 2\b.wav");rc.Add(@"C:\sub\a.wav");rc.Rename(@"C:\sub",@"C:\new");rc.Rename(@"C:\sub 2\b.wav",@"C:\sub 2\c.wav");Ok(string.Join("|",rc.Paths)==@"C:\new\a.wav|C:\sub 2\c.wav","renamed files and folders are followed");
+    }
     if(part=="keys"){
     Func<int,int,int> key=(vk,scan)=>NoteKeys.Note(NoteKeys.Scan((IntPtr)vk,(IntPtr)(1|(long)scan<<16)));
     Ok(key(0x5A,0x2C)==48&&key(0x51,0x10)==60&&key(0xBF,0x35)==64&&key(0x50,0x19)==76,"Z is C3, Q is C4, and the rows end on / and P");
