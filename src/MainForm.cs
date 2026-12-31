@@ -36,6 +36,7 @@ namespace SampCheck
         readonly string settingsPath = SettingsPath();
 
         readonly TextBox pathBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
+        readonly Label pathClear = new Label { Text = "\uE8BB", TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand, Visible = false };      // an x
         readonly FolderTree tree = new FolderTree();
         readonly WaveView waveView = new WaveView();
         static readonly string[] ZoomLevels = { "Fit", "Fit loop", "125%", "150%", "175%", "200%", "400%", "800%" };
@@ -102,7 +103,7 @@ namespace SampCheck
         bool checkDaily; DateTime lastCheck; string newest = "";
         volatile int wanted;                // counts picks, so that a load can tell when it is no longer the latest
         readonly object loadGate = new object();
-        int pickedAt, heardAt; bool waiting, converting, quiet, reloaded, playLoaded, sounding;
+        int pickedAt, heardAt, flashedAt; bool flashing; bool waiting, converting, quiet, reloaded, playLoaded, sounding;
         volatile bool checking;
 
         [STAThread]
@@ -228,6 +229,11 @@ namespace SampCheck
             pathBox.Anchor = AnchorStyles.Left | AnchorStyles.Right; pathBox.Dock = DockStyle.None;
             pathBox.ContextMenuStrip = new ContextMenuStrip();
             pathBox.ContextMenuStrip.Opening += (o, e) => { FillPathMenu((ContextMenuStrip)o); e.Cancel = false; };
+            pathClear.Font = new Font("Segoe MDL2 Assets", 7.5f);
+            Name_(pathClear, "Clear the path");
+            pathBox.Controls.Add(pathClear);
+            // Within the border, which the box draws itself.
+            pathBox.SizeChanged += delegate { int wide = (int)(24 * Unit); pathClear.Bounds = new Rectangle(pathBox.Width - wide - 1, 1, wide, pathBox.Height - 2); };
             top.Controls.Add(pathBox, 0, 0);
             top.Controls.Add(Row_(browse, updateLink, options), 1, 0);
 
@@ -402,6 +408,7 @@ namespace SampCheck
             status.ForeColor = played.ForeColor = playback.ForeColor = line.BackColor = Theme.Dim;
             listBox.BackColor = pane.BackColor = info.BackColor = Theme.Panel;
             updateLink.LinkColor = Theme.Env; updateLink.ActiveLinkColor = Theme.Strong;
+            pathClear.ForeColor = Theme.Dim;
             playButton.ForeColor = sounding ? Theme.Env : Theme.Text;
             channelLabel.ForeColor = channelBox.Enabled ? Theme.Text : Theme.Off;
         }
@@ -433,7 +440,14 @@ namespace SampCheck
                 if (tree.SelectedNode != null && tree.SelectedNode.Tag is string) pathBox.Text = (string)tree.SelectedNode.Tag;
             };
             tree.AfterSelect += delegate { var p = tree.SelectedNode.Tag as string; if (p != null) pathBox.Text = p; };
-            pathBox.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Go(pathBox.Text); } };
+            pathBox.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; GoTyped(pathBox.Text); } };
+            pathBox.TextChanged += delegate { pathClear.Visible = pathBox.TextLength > 0; };
+            // Keeps the text clear of the x. Windows forgets that when the font or the theme changes.
+            EventHandler margin = delegate { if (pathBox.IsHandleCreated) SendMessage(pathBox.Handle, 0xD3, (IntPtr)2, (IntPtr)(pathClear.Width << 16)); };
+            pathBox.HandleCreated += margin; pathBox.FontChanged += margin; pathClear.SizeChanged += margin; pathClear.VisibleChanged += margin;
+            pathClear.MouseEnter += delegate { pathClear.ForeColor = Theme.Strong; };
+            pathClear.MouseLeave += delegate { pathClear.ForeColor = Theme.Dim; };
+            pathClear.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) { pathBox.Focus(); pathBox.SelectAll(); pathBox.Paste(""); } };       // Ctrl+Z brings it back
             pathBox.Enter += delegate { BeginInvoke((Action)pathBox.SelectAll); };
             envView.Edited += delegate { SetVolume(envView.Volume); ShowEnvelope(); };
             EventHandler apply = delegate { Apply(); };
@@ -477,6 +491,7 @@ namespace SampCheck
             {
                 piano.Poll();
                 ShowPlay();
+                ShowFlash();
                 waveView.ShowHeads(showHeads ? engine.Heads() : new List<Head>());
                 if (waiting && Environment.TickCount - pickedAt > 150 && engine.Wave == null) { waiting = false; info.Text = ""; waveView.Message = "Loading..."; ShowWave(); }
                 string s = StatusText(), n = midiTurn.Waiting ? "MIDI: in another SampCheck window" : midi.Last == "" ? "" : "MIDI: " + midi.Last, p = audio.Status;
@@ -563,7 +578,7 @@ namespace SampCheck
             add("Cut", "Ctrl+X", some, pathBox.Cut);
             add("Copy", "Ctrl+C", some, pathBox.Copy);
             add("Paste", "Ctrl+V", copied != "", () => pathBox.Paste(copied));
-            add("Paste and go", "", copied != "", () => { pathBox.Text = copied; Go(copied); });
+            add("Paste and go", "", copied != "", () => { pathBox.Text = copied; GoTyped(copied); });
             add("Delete", "Del", some, () => pathBox.Paste(""));
             menu.Items.Add(new ToolStripSeparator());
             add("Select all", "Ctrl+A", pathBox.TextLength > 0, pathBox.SelectAll);
@@ -738,6 +753,25 @@ namespace SampCheck
         {
             Go(path);
             if (error != "" && !File.Exists(path)) recent.Remove(path);
+        }
+
+        /// <summary>Goes to a path that was typed or pasted. The box turns red for a moment if that can't be done.</summary>
+        void GoTyped(string path)
+        {
+            if (path.Trim() == "") return;
+            Go(path);
+            if (error != "") { flashing = true; flashedAt = Environment.TickCount; ShowFlash(); }
+        }
+
+        // One slow fade, as blinking is hard on some people.
+        void ShowFlash()
+        {
+            if (!flashing) return;
+            double left = 1 - (Environment.TickCount - flashedAt) / 900.0;
+            if (left <= 0) { flashing = false; pathBox.BackColor = Theme.Field; return; }
+            Color red = Theme.Dark ? Color.FromArgb(176, 36, 36) : Color.FromArgb(255, 120, 110), to = Theme.Field;
+            Func<int, int, int> mix = (a, b) => (int)(b + (a - b) * left);
+            pathBox.BackColor = Color.FromArgb(mix(red.R, to.R), mix(red.G, to.G), mix(red.B, to.B));
         }
 
         void Browse()
