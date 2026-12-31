@@ -55,30 +55,22 @@ namespace SampCheck
         }
     }
 
-    /// <summary>A block with what the console calls its samples in pixel letters: DPCM for the NES, and BRR with a note for the SNES, which is shaded. It hops from side to side while something plays.</summary>
-    public class Hopper : Canvas
+    /// <summary>A block with what the console calls its samples in pixel letters: DPCM for the NES, and BRR with a note for the SNES, which is shaded.</summary>
+    public class ChipIcon : Canvas
     {
         const int Side = 13;        // four letters of 5 by 5, with a dot around each
         static readonly string[]
             Dpcm = { "####. ####.", "#...# #...#", "#...# ####.", "#...# #....", "####. #....", "", ".#### #...#", "#.... ##.##", "#.... #.#.#", "#.... #...#", ".#### #...#" },
             Brr = { "####. ####.", "#...# #...#", "####. ####.", "#...# #..#.", "####. #...#", "", "####. ..##.", "#...# ..#.#", "####. ..#..", "#..#. ###..", "#...# ###.." };
-        static readonly int[] Across = { 0, -1, -2, -1, 0, 1, 2, 1 }, Up = { 0, 2, 3, 2, 0, 2, 3, 2 };
-        bool shaded; int step;
-        public Hopper() { Dock = DockStyle.None; Anchor = AnchorStyles.Left; Margin = new Padding(3, 0, 3, 0); Size = new Size(30, 29); }
+        bool shaded;
+        public ChipIcon() { Dock = DockStyle.None; Anchor = AnchorStyles.Left; Margin = new Padding(3, 0, 3, 0); Size = new Size(26, 26); }
 
         public bool Shaded { set { if (shaded != value) { shaded = value; Invalidate(); } } }
 
-        /// <summary>Time is in milliseconds.</summary>
-        public void Hop(bool playing, int time)
-        {
-            int now = playing ? (time & int.MaxValue) / 80 % Up.Length : 0;
-            if (now != step) { step = now; Invalidate(); }
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
-            int dot = Math.Max(1, Math.Min(Width * 2 / 30, Height * 2 / 29)), unit = Math.Max(1, dot / 2), all = Side * dot;
-            int x = (Width - all) / 2 + Across[step] * unit, y = Height - all - Up[step] * unit;
+            int dot = Math.Max(1, Math.Min(Width, Height) / Side), all = Side * dot;
+            int x = (Width - all) / 2, y = (Height - all) / 2;
             string[] text = shaded ? Brr : Dpcm;
             Color body = shaded ? Color.FromArgb(112, 90, 182) : Color.FromArgb(200, 56, 44);
             using (var fill = new SolidBrush(body))

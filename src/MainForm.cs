@@ -78,7 +78,7 @@ namespace SampCheck
         bool nesMono = true;                // one note at a time for the NES, as it has one channel for samples
         NesLoop nesLoop;                    // what to make of loops for the NES
         readonly Label nesNote = new Label { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Left, Visible = false };       // beside the loop button
-        readonly Hopper hopper = new Hopper { Visible = false };
+        readonly ChipIcon chipIcon = new ChipIcon { Visible = false };
         readonly ComboBox loopBox = Combo(105, "Loop none", "Loop section", "Loop all"), wayBox = Combo(95);
         readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), outputBox = Combo(330);
         readonly CheckBox velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
@@ -273,7 +273,7 @@ namespace SampCheck
             Name_(loopBox, "What repeats while a note is held: nothing, the loop saved in the file, or the whole file"); Name_(wayBox, "Which way the loop goes");
             Name_(joinBox, "How the samples are joined. SNES BRR and NES DPCM also turn the sound into what the console would play. The file stays the same.");
             Name_(modeBox, "Poly plays every note you hold. Mono plays one at a time."); Name_(glideBox, "How long a note takes to slide to the next while you hold both. 0 starts each one afresh.");
-            FlowLayoutPanel join = Row_(hopper, joinBox);
+            FlowLayoutPanel join = Row_(chipIcon, joinBox);
             waveView.Inset(title, false, true);
             waveView.Inset(join);
             waveView.Inset(Row_(playButton, loopButton, nesNote, loopBox, wayBox, resetButton), true, true);
@@ -474,7 +474,6 @@ namespace SampCheck
             {
                 piano.Poll();
                 ShowPlay();
-                hopper.Hop(sounding, Environment.TickCount);
                 waveView.ShowHeads(showHeads ? engine.Heads() : new List<Head>());
                 if (waiting && Environment.TickCount - pickedAt > 150 && engine.Wave == null) { waiting = false; info.Text = ""; waveView.Message = "Loading..."; ShowWave(); }
                 string s = StatusText(), n = midiTurn.Waiting ? "MIDI: in another SampCheck window" : midi.Last == "" ? "" : "MIDI: " + midi.Last, p = audio.Status;
@@ -801,7 +800,11 @@ namespace SampCheck
         /// <summary>The sound as a console would have it, or null for none.</summary>
         static Wave Pack(Chip chip, NesLoop loop, Wave w, Func<bool> cancelled) { return chip == Chip.Snes ? Brr.Convert(w, cancelled) : chip == Chip.Nes ? Nes.Convert(w, loop) : null; }
 
-        void ShowChip() { hopper.Shaded = chip == Chip.Snes; hopper.Visible = chip != Chip.None; }
+        void ShowChip()
+        {
+            chipIcon.Shaded = chip == Chip.Snes; chipIcon.Visible = chip != Chip.None;
+            Name_(chipIcon, chip == Chip.Nes ? "Ricoh 2A03, the chip that makes the sound in the NES" : chip == Chip.Snes ? "Sony S-DSP, the chip that makes the sound in the SNES" : "");
+        }
 
         /// <summary>Changes between the file as it is and as a console would have it.</summary>
         void HearAs()
