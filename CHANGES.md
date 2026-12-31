@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Click the name of the open sound for a list of the ones you played recently.
+- Click the name of the open sound for a list of the ones you played recently. Under Options, choose whether SampCheck remembers the list, forgets it on close or never keeps one.
 - A few demo loops to play with, in SampCheckSamples at the top of the folder list.
 - Mono, next to the MIDI settings: plays one note at a time, and slides between notes you hold together. Set how long the glide takes, or 0 for none.
 - More kinds of interpolation: Gaussian, much like the SNES, plus Cubic and Cosine. Amiga style and Clean steps take extra processing, so turn them on under Options first.

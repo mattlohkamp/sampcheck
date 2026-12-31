@@ -82,6 +82,7 @@ namespace SampCheck
         double volume;                      // 0 to 1, as its box shows it
         readonly ToolTip tips = Theme.Tips();
         readonly Recent recent = new Recent();
+        int history = 2;                    // whether to list what was played: 0 never, 1 until the window closes, 2 always
         string lastFile = "", error = "", wantedDevice = "", outputId = "", outputName = "", outputsShown = "";
         bool loading = true;
         const double PreviewTime = 2;
@@ -130,8 +131,7 @@ namespace SampCheck
             playButton.Margin = new Padding(0, 1, 0, 1); playButton.Enabled = false;
             Build();
             title.Font = new Font("Segoe UI Semibold", 11f);
-            title.Padding = new Padding(0, 0, Arrow, 0); title.Cursor = Cursors.Hand;
-            tips.SetToolTip(title, "Recently played");
+            title.Padding = new Padding(0, 0, Arrow, 0);
             tree.Samples = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SampCheckSamples");
             info.Font = new Font("Consolas", 9f);
             ResumeLayout(true);
@@ -624,6 +624,14 @@ namespace SampCheck
             var light = new ToolStripMenuItem("Dynamic sample rate (turn on if high notes crackle)") { Checked = engine.Light };
             light.Click += delegate { engine.Light = !engine.Light; };
             menu.Items.Insert(menu.Items.Count - 1, light);
+            var played = new ToolStripMenuItem("Recently played sounds");
+            string[] keeps = { "Don't keep a list", "Forget the list on close", "Remember the list" };
+            for (int i = keeps.Length - 1; i >= 0; i--)
+            {
+                int keep = i;
+                played.DropDownItems.Add(new ToolStripMenuItem(keeps[i], null, delegate { KeepRecent(keep); }) { Checked = history == keep });
+            }
+            menu.Items.Insert(menu.Items.Count - 1, played);
             var theme = new ToolStripMenuItem("Theme");
             string[] looks = { "Same as Windows", "Light", "Dark" };
             for (int i = 0; i < looks.Length; i++)
@@ -668,6 +676,23 @@ namespace SampCheck
             menu.Items.Add(new ToolStripMenuItem("Clear this list", null, delegate { recent.Clear(); title.Invalidate(); }));
             menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(title, 0, title.Height);
+        }
+
+        /// <summary>Whether to list what was played. Applies at once, to the saved list too.</summary>
+        void KeepRecent(int keep)
+        {
+            history = keep;
+            if (keep == 0) recent.Clear();
+            else if (engine.Wave != null) recent.Add(lastFile);
+            ShowHistory();
+            WriteSettings();
+        }
+
+        void ShowHistory()
+        {
+            title.Cursor = history == 0 ? Cursors.Default : Cursors.Hand;
+            tips.SetToolTip(title, history == 0 ? "" : "Recently played");
+            title.Invalidate();
         }
 
         void OpenRecent(string path)
@@ -733,7 +758,7 @@ namespace SampCheck
             engine.Wave = w;
             if (w != null)
             {
-                recent.Add(lastFile); title.Invalidate();
+                if (history > 0) { recent.Add(lastFile); title.Invalidate(); }
                 if (playLoaded) engine.Preview(PreviewTime);
                 ShowInfo(w);
                 error = "";
@@ -1071,7 +1096,9 @@ namespace SampCheck
             engine.Light = Num(s, "dynamicrate", 0, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
             lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
-            for (int i = Recent.Most - 1; i >= 0; i--) { string path; if (s.TryGetValue("recent" + i, out path) && path != "") recent.Add(path); }
+            history = (int)Num(s, "history", 2, 0, 2);
+            ShowHistory();
+            for (int i = Recent.Most - 1; i >= 0 && history == 2; i--) { string path; if (s.TryGetValue("recent" + i, out path) && path != "") recent.Add(path); }
             s.TryGetValue("newest", out newest);
             newest = newest ?? "";
             s.TryGetValue("midi", out wantedDevice);
@@ -1114,8 +1141,9 @@ namespace SampCheck
             for (int i = 0; i < Math.Min(open.Length, 100); i++) put("open" + i, open[i]);
             put("top", tree.TopPath);
             put("window", Place.Write(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds)); put("maximized", maximized ? 1 : 0); put("sidebar", split.SplitterDistance);
+            put("history", history);
             string[] paths = recent.Paths;
-            for (int i = 0; i < paths.Length; i++) put("recent" + i, paths[i]);
+            for (int i = 0; i < paths.Length && history == 2; i++) put("recent" + i, paths[i]);
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
