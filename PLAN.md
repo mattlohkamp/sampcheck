@@ -13,6 +13,7 @@ See the README for what works today.
 - Edit and save loop points and root note.
 - Custom key maps for playing notes from the computer keyboard.
 - Test on high-DPI screens.
+- A built-in FLAC reader, so that FLAC plays on N editions of Windows without the Media Feature Pack.
 
 ## Not planned
 

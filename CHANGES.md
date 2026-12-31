@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - "Dynamic sample rate", under Options. Turn it on if high notes crackle, mostly with 96 or 192 kHz files. It takes some extra memory.
 
+### Changed
+
+- On N editions of Windows, the message about the missing Media Feature Pack says where to get it.
+
 ### Fixed
 
 - The note keys keep their piano shape on every keyboard layout, such as German or French. The octave keys are always the two to the right of the 0.

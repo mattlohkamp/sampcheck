@@ -144,7 +144,7 @@ namespace SampCheck
                 right = other;
                 return left;
             }
-            catch (DllNotFoundException) { throw new InvalidDataException("Windows is missing its Media Feature Pack, which is needed for this format."); }
+            catch (DllNotFoundException) { throw new InvalidDataException("This format needs Windows' free Media Feature Pack. Get it in Settings, under Optional features, then restart."); }
             catch (COMException e)
             {
                 throw new InvalidDataException("Windows can't decode this file (0x" + e.ErrorCode.ToString("X8") + "). It may be damaged or not really audio.");
