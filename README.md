@@ -33,3 +33,13 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
 - Available as a normal install, or a portable version.
 - Supports WAV, AIFF, FLAC, OGG, MP3, M4A, AAC and WMA files.
+
+## Thanks
+
+The NES and SNES modes learned a lot from other people's work. Greetz to:
+
+- [FamiTracker](http://famitracker.com/) by Jonathan Liss, and [Dn-FamiTracker](https://github.com/Dn-Programming-Core-Management/Dn-FamiTracker), which carries it on
+- [NSFPlay](https://bbbradsmith.github.io/nsfplay/) by Brezza and Brad Smith
+- Everyone who writes the [NESdev](https://www.nesdev.org/wiki/Nesdev_Wiki), [SNESdev](https://snes.nesdev.org/wiki/SNESdev_Wiki) and [Super Famicom Development](https://wiki.superfamicom.org/) wikis
+
+They didn't make SampCheck, so any bugs are mine.

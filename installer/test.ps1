@@ -49,6 +49,7 @@ function Install-App($options) {
 }
 Install-App '/CURRENTUSER /TASKS=explorermenu'
 Assert-That ((Test-Path "$app\SampCheck.exe") -and (Test-Path $menu)) 'app and Start menu entry are there'
+Assert-That (Test-Path "$app\SampCheckSamples\shapes\*.wav") 'and the demo sounds'
 Assert-That ((Get-ItemProperty "$classes\command").'(default)' -eq "`"$app\SampCheck.exe`" `"%V\.`"") 'SampCheck Here is in the folder menu'
 Invoke-App "$app\SampCheck.exe"
 Assert-That (Test-Path $roaming) 'installed settings are in AppData'
@@ -86,12 +87,13 @@ function Test-Wizard($what, $steps) {
         $seen = [Windows]::All()
         if (-not $seen.Contains($text)) { "windows: $seen" }
         Assert-That $seen.Contains($text) "${what}: shows '$text'"
-        if ($button) { Start-Sleep -Milliseconds 700; Assert-That ([Windows]::Click($button)) "${what}: clicks '$button'" }
+        # Some versions of Inno Setup have an arrow on Next.
+        if ($button) { Start-Sleep -Milliseconds 700; Assert-That ([Windows]::Click($button) -or [Windows]::Click("$button >")) "${what}: clicks '$button'" }
     }
     Get-Process | Where-Object { $_.Name -like 'SampCheck-*-setup*' } | Stop-Process -Force
     Start-Sleep 1
 }
-Test-Wizard 'update' @(@('Install in a new location', 'Update'), @('Select Additional Tasks', ''))
+Test-Wizard 'update' @(@('Install in a new location', 'Update'), @('Select Additional Tasks', 'Next'), @('Ready to Install', 'Install'), @('Dn-FamiTracker', ''))
 Test-Wizard 'new location' @(@('Update', 'Install in a new location'), @('Just me', 'Everyone on this PC'), @("$env:ProgramFiles\SampCheck", ''), @('Select Destination Location', ''))
 
 # Upgrading in place keeps the folder and settings.

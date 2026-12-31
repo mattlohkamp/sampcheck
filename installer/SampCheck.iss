@@ -32,6 +32,11 @@ SolidCompression=yes
 OutputDir=..\dist
 OutputBaseFilename=SampCheck-{#Version}-setup
 
+[Messages]
+; The last page. An update from inside the app doesn't show it.
+FinishedLabel=SampCheck is ready. Have fun digging through your samples!%n%nThanks to the people whose work the NES and SNES modes learned from:%n%nFamiTracker and Dn-FamiTracker%nNSFPlay%nThe NESdev, SNESdev and Super Famicom Development wikis
+FinishedLabelNoIcons=SampCheck is ready. Have fun digging through your samples!%n%nThanks to the people whose work the NES and SNES modes learned from:%n%nFamiTracker and Dn-FamiTracker%nNSFPlay%nThe NESdev, SNESdev and Super Famicom Development wikis
+
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Name: explorermenu; Description: "Add ""SampCheck Here"" to the right-click menu for folders"; Flags: unchecked
