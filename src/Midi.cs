@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 namespace SampCheck
@@ -21,6 +22,8 @@ namespace SampCheck
 
         [DllImport("winmm.dll")] static extern uint midiInGetNumDevs();
         [DllImport("winmm.dll", EntryPoint = "midiInGetDevCapsW", CharSet = CharSet.Unicode)] static extern uint midiInGetDevCaps(IntPtr id, out Caps caps, int size);
+        [DllImport("winmm.dll")] static extern uint midiInMessage(IntPtr id, uint message, out uint size, IntPtr none);
+        [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern uint midiInMessage(IntPtr id, uint message, StringBuilder text, IntPtr size);
         [DllImport("winmm.dll")] static extern uint midiInOpen(out IntPtr handle, uint id, Callback callback, IntPtr instance, uint flags);
         [DllImport("winmm.dll")] static extern uint midiInStart(IntPtr handle);
         [DllImport("winmm.dll")] static extern uint midiInReset(IntPtr handle);
@@ -39,16 +42,27 @@ namespace SampCheck
 
         public MidiIn(Engine engine) { this.engine = engine; callback = OnMessage; }
 
-        public static List<string> Devices()
+        public static List<MidiDevice> Devices()
         {
-            var list = new List<string>();
+            var list = new List<MidiDevice>();
             uint n = midiInGetNumDevs();
             for (uint i = 0; i < n; i++)
             {
                 Caps caps;
-                list.Add(midiInGetDevCaps((IntPtr)i, out caps, Marshal.SizeOf(typeof(Caps))) == 0 ? caps.Name : "Device " + (i + 1));
+                string name = midiInGetDevCaps((IntPtr)i, out caps, Marshal.SizeOf(typeof(Caps))) == 0 ? caps.Name : "Device " + (i + 1);
+                list.Add(new MidiDevice { Name = name, Better = MidiNames.Better(name, PathOf(i)) });
             }
             return list;
+        }
+
+        // What Windows opens the device by, or nothing if it won't say.
+        static string PathOf(uint device)
+        {
+            const uint Ask = 0x80C, AskSize = 0x80D;
+            uint size;
+            if (midiInMessage((IntPtr)device, AskSize, out size, IntPtr.Zero) != 0 || size < 2 || size > 4096) return "";
+            var path = new StringBuilder((int)size);
+            return midiInMessage((IntPtr)device, Ask, path, (IntPtr)size) == 0 ? path.ToString() : "";
         }
 
         /// <summary>Returns null, or a reason it could not open.</summary>

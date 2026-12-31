@@ -13,11 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Mono, next to the MIDI settings: plays one note at a time, and slides between notes you hold together. Set how long the glide takes, or 0 for none.
 - More kinds of interpolation: Gaussian, much like the SNES, plus Cubic and Cosine. Amiga style and Clean steps take extra processing, so turn them on under Options first.
 - SampCheck opens where you left it: the same size and place, maximized or not, with the same folders open, and the folder list and waveform showing the same part.
-- "Dynamic sample rate", under Options. Turn it on if high notes crackle, mostly with 96 or 192 kHz files. It takes some extra memory.
+- "Dynamic sample rate", under Options, is experimental. Turn it on if high notes crackle, mostly with 96 or 192 kHz files. It takes some extra memory.
 
 ### Changed
 
 - The loop in the waveform is grey while it isn't used.
+- "Use better MIDI device names", under Options, adds the brand and model to names like "USB O2". It is experimental, and off unless you turn it on. The list of devices is now only as wide as it needs to be.
 - The list of interpolation goes from the softest to the crunchiest.
 - On N editions of Windows, the message about the missing Media Feature Pack says where to get it.
 

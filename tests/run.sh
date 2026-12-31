@@ -8,7 +8,7 @@ out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 src="$(cygpath -w "$here/../src")"; tests="$(cygpath -w "$here")"; bin="$(cygpath -w "$out")"
 csc="$(cygpath "$WINDIR")/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 readers=("$src\\Wave.cs" "$src\\Pitch.cs" "$src\\Marks.cs" "$src\\Aiff.cs" "$src\\Vorbis.cs" "$src\\MediaFile.cs" "$src\\Thin.cs" "$src\\Nes.cs")
-"$csc" /nologo /unsafe /optimize+ /platform:x64 "/out:$bin\\test.exe" "$tests\\Test.cs" "$tests\\Sounds.cs" "${readers[@]}" "$src\\Engine.cs" "$src\\Midi.cs" "$src\\NoteKeys.cs" "$src\\Recent.cs" "$src\\Brr.cs" "$src\\Place.cs" "$src\\ExplorerMenu.cs" "$src\\Updates.cs" "$src\\Audio.cs" || exit 1
+"$csc" /nologo /unsafe /optimize+ /platform:x64 "/out:$bin\\test.exe" "$tests\\Test.cs" "$tests\\Sounds.cs" "${readers[@]}" "$src\\Engine.cs" "$src\\Midi.cs" "$src\\MidiNames.cs" "$src\\MidiList.cs" "$src\\NoteKeys.cs" "$src\\Recent.cs" "$src\\Brr.cs" "$src\\Place.cs" "$src\\ExplorerMenu.cs" "$src\\Updates.cs" "$src\\Audio.cs" || exit 1
 "$csc" /nologo /unsafe /platform:x64 "/out:$bin\\ui.exe" "$tests\\Ui.cs" "${readers[@]}" "$src\\Engine.cs" "$src\\Theme.cs" "$src\\Controls.cs" "$src\\FolderTree.cs" "$src\\FileActions.cs" "$src\\Updates.cs" "$src\\UpdateDialog.cs" || exit 1
 "$out/test.exe" "$bin" make || exit 1
 cp "$here"/sounds/* "$out/"

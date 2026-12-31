@@ -29,4 +29,5 @@ See the README for what works today.
 - Windows decodes FLAC, MP3, M4A, AAC and WMA. WAV, AIFF and Ogg Vorbis have their own readers in `src`.
 - A picked loop plays at its root note for 2 seconds after its attack. Anything without a loop, or with a play count, plays to its end.
 - `tests/run.sh`, from Git Bash, runs the tests.
+- Before a release, `tools/midi-names.ps1` brings the MIDI device names up to date.
 - Every release has an Inno Setup installer and a standalone zip. GitHub Actions builds and tests both on each push. To release, put the date in CHANGES.md and push a tag such as `v1.0.0`. That drafts a release with both attached and its section of CHANGES.md as the notes, to check and publish by hand.

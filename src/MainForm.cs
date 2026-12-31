@@ -96,6 +96,7 @@ namespace SampCheck
         bool loading = true;
         const double PreviewTime = 2;
         const string PlayPicture = "\uE768", StopPicture = "\uE71A";
+        bool betterNames;                   // show the brand and model of MIDI devices
         bool useMidi, replaceC4, showHeads;
         int shift;                          // semitones added to the notes from MIDI and the computer keyboard
         bool checkDaily; DateTime lastCheck; string newest = "";
@@ -286,10 +287,12 @@ namespace SampCheck
             line = new Panel { Width = 1, Height = 22, Anchor = AnchorStyles.Left, Margin = new Padding(3, 0, 11, 0) };      // looks as far from what is on either side
             var device = Table(3, 1);
             device.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            device.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 165));       // see FitDevices
             device.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            device.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             deviceBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             FlowLayoutPanel channel = Row_(Icon_("\uE72C", "Look for MIDI devices again", delegate { RefreshDevices(); }), channelLabel, channelBox, velocityCheck);
+            channel.Anchor = AnchorStyles.Left;
+            device.SizeChanged += delegate { FitDevices(); };
             device.Controls.Add(midiCheck, 0, 0);
             device.Controls.Add(deviceBox, 1, 0);
             device.Controls.Add(channel, 2, 0);
@@ -468,7 +471,7 @@ namespace SampCheck
                 if (loading || o == null || o.Id == outputId) return;
                 audio.Pick = outputId = o.Id; outputName = o.Id == "" ? "" : o.Name;
             };
-            deviceBox.SelectedIndexChanged += delegate { if (!loading) { wantedDevice = (string)deviceBox.SelectedItem; OpenDevice(); } };
+            deviceBox.SelectedIndexChanged += delegate { if (!loading) { wantedDevice = Device; OpenDevice(); } };
             midiCheck.CheckedChanged += delegate { if (!loading) { useMidi = midiCheck.Checked; OpenDevice(); } };
             timer.Tick += delegate
             {
@@ -634,7 +637,7 @@ namespace SampCheck
             hidden.Click += delegate { tree.ShowHidden = !tree.ShowHidden; };
             menu.Items.Add(hidden);
             menu.Items.Add(new ToolStripSeparator());
-            var detect = new ToolStripMenuItem("Use the detected note when the saved root is C4 and sounds wrong") { Checked = replaceC4 };
+            var detect = new ToolStripMenuItem("Use the detected note when the saved root is C4 and sounds wrong (experimental)") { Checked = replaceC4 };
             detect.Click += delegate
             {
                 replaceC4 = !replaceC4;
@@ -653,9 +656,13 @@ namespace SampCheck
             var single = new ToolStripMenuItem("Lock NES DPCM to mono, like the real thing") { Checked = nesMono };
             single.Click += delegate { nesMono = !nesMono; ShowMode(); Apply(); };
             menu.Items.Insert(menu.Items.Count - 1, single);
-            var light = new ToolStripMenuItem("Dynamic sample rate (turn on if high notes crackle)") { Checked = engine.Light };
+            var light = new ToolStripMenuItem("Dynamic sample rate, for when high notes crackle (experimental)") { Checked = engine.Light };
             light.Click += delegate { engine.Light = !engine.Light; };
             menu.Items.Insert(menu.Items.Count - 1, light);
+            var now = deviceBox.SelectedItem as MidiDevice;
+            var better = new ToolStripMenuItem("Use better MIDI device names (experimental)" + (now == null || now.Better == now.Name ? "" : ", such as \"" + now.Better.Replace("&", "&&") + "\"")) { Checked = betterNames };
+            better.Click += delegate { BetterNames(!betterNames); };
+            menu.Items.Insert(menu.Items.Count - 1, better);
             var played = new ToolStripMenuItem("Recently played sounds");
             string[] keeps = { "Don't keep a list", "Forget the list on close", "Remember the list" };
             for (int i = keeps.Length - 1; i >= 0; i--)
@@ -1064,17 +1071,48 @@ namespace SampCheck
         {
             bool was = loading;
             loading = true;
-            List<string> found = MidiIn.Devices();
+            List<MidiDevice> found = MidiIn.Devices();
+            foreach (MidiDevice d in found) d.Best = betterNames;
             deviceBox.Items.Clear();
             deviceBox.Items.AddRange(found.ToArray());
             bool any = found.Count > 0;
             if (!any) deviceBox.Items.Add("No devices found");
             // If the one used before is missing, the first stands in for it.
-            deviceBox.SelectedIndex = Math.Max(0, found.IndexOf(wantedDevice));
+            deviceBox.SelectedIndex = Math.Max(0, found.FindIndex(d => d.Name == wantedDevice));
+            FitDevices();
             midiCheck.Enabled = any;
             midiCheck.Checked = any && useMidi;
             loading = was;
             OpenDevice();
+        }
+
+        string Device { get { var d = deviceBox.SelectedItem as MidiDevice; return d == null ? "" : d.Name; } }
+
+        // As wide as the longest name needs, within reason, and never wider than there is room for.
+        void FitDevices()
+        {
+            int text = 0;
+            foreach (object d in deviceBox.Items) text = Math.Max(text, TextRenderer.MeasureText(d.ToString(), deviceBox.Font, Size.Empty, TextFormatFlags.NoPrefix).Width);
+            var row = (TableLayoutPanel)deviceBox.Parent;
+            int want = text + (int)(28 * Unit), room = row.Width - row.GetControlFromPosition(0, 0).PreferredSize.Width - row.GetControlFromPosition(2, 0).PreferredSize.Width - midiCheck.Margin.Horizontal;
+            deviceBox.DropDownWidth = Math.Max(want, 1);
+            row.ColumnStyles[1].Width = Math.Max(60 * Unit, Math.Min(room, Math.Max(120 * Unit, Math.Min(340 * Unit, want)) + deviceBox.Margin.Horizontal));
+        }
+
+        void BetterNames(bool on)
+        {
+            betterNames = on;
+            bool was = loading;
+            loading = true;
+            for (int i = 0; i < deviceBox.Items.Count; i++)
+            {
+                var d = deviceBox.Items[i] as MidiDevice;
+                if (d == null) continue;
+                d.Best = on;
+                deviceBox.Items[i] = d;     // or it wouldn't look again
+            }
+            loading = was;
+            FitDevices();
         }
 
         void OpenDevice()
@@ -1083,7 +1121,7 @@ namespace SampCheck
             deviceBox.Enabled = channelBox.Enabled = velocityCheck.Enabled = on;
             channelLabel.ForeColor = on ? Theme.Text : Theme.Off;
             midi.Open(-1);
-            midiTurn.Want(on ? (string)deviceBox.SelectedItem : null);
+            midiTurn.Want(on ? Device : null);
             if (on) TakeDevice(); else ClearMidiError();
         }
 
@@ -1224,6 +1262,7 @@ namespace SampCheck
             Theme.Set((Look)(int)Num(s, "theme", 0, 0, 2));
             showHeads = Num(s, "playhead", 1, 0, 1) == 1;
             replaceC4 = Num(s, "replacec4", 0, 0, 1) == 1;
+            betterNames = Num(s, "betternames", 0, 0, 1) == 1;
             engine.Light = Num(s, "dynamicrate", 0, 0, 1) == 1;
             checkDaily = Num(s, "updates", 1, 0, 1) == 1;
             lastCheck = DateTime.MinValue.AddHours(Num(s, "checked", 0, 0, 50000000));      // whole hours
@@ -1264,6 +1303,7 @@ namespace SampCheck
             put("hidden", tree.ShowHidden ? 1 : 0);
             put("theme", (int)Theme.Choice);
             put("playhead", showHeads ? 1 : 0);
+            put("betternames", betterNames ? 1 : 0);
             put("replacec4", replaceC4 ? 1 : 0);
             put("nesmono", nesMono ? 1 : 0);
             put("dynamicrate", engine.Light ? 1 : 0);
