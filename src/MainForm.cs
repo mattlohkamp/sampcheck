@@ -75,7 +75,7 @@ namespace SampCheck
         readonly ComboBox joinBox = Combo(155);
         Wave picked;                        // the file as it is. The engine may have it as a console would.
         Chip chip;                          // which one
-        bool nesOnce;                       // write loops out into one sample for the NES
+        NesLoop nesLoop;                    // what to make of loops for the NES
         readonly Label nesNote = new Label { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Left, Visible = false };       // beside the loop button
         readonly Hopper hopper = new Hopper { Visible = false };
         readonly ComboBox loopBox = Combo(105, "Loop none", "Loop section", "Loop all"), wayBox = Combo(95);
@@ -137,7 +137,12 @@ namespace SampCheck
             loopButton = Icon_("\uE8EE", "Loop it another way", delegate
             {
                 if (chip != Chip.Nes) { loopOpen = true; ShowWays(); }
-                else if (engine.Wave != null && engine.Wave.Bank != null && engine.Wave.Bank.Loops) { nesOnce = !nesOnce; HearAs(); }
+                else if (engine.Wave != null && engine.Wave.Bank != null && engine.Wave.Bank.Loops) 
+                {
+                    // Without an attack, just the loop is the same as holding.
+                    nesLoop = nesLoop == NesLoop.Once ? (engine.Wave.Bank.Attack ? NesLoop.Only : NesLoop.Hold) : nesLoop == NesLoop.Only && engine.Wave.Bank.Attack ? NesLoop.Hold : NesLoop.Once;
+                    HearAs();
+                }
                 tree.Focus();
             });      // arrows going round
             resetButton = Icon_("\uE711", "Back to the file's own loop", delegate { ResetLoop(); tree.Focus(); });            // a cross
@@ -749,7 +754,7 @@ namespace SampCheck
             playLoaded = previewCheck.Checked && !quiet;
             converting = false;
             Chip pack = chip;
-            bool once = nesOnce;
+            NesLoop loop = nesLoop;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Wave w = null, made = null; string problem = null;
@@ -761,7 +766,7 @@ namespace SampCheck
                         if (id != wanted) return;
                         w = Wave.Load(path, () => id != wanted);
                         w.ChooseRoot(replaceC4);
-                        made = Pack(pack, once, w, () => id != wanted);
+                        made = Pack(pack, loop, w, () => id != wanted);
                     }
                 }
                 catch (OperationCanceledException) { return; }
@@ -790,7 +795,7 @@ namespace SampCheck
         }
 
         /// <summary>The sound as a console would have it, or null for none.</summary>
-        static Wave Pack(Chip chip, bool once, Wave w, Func<bool> cancelled) { return chip == Chip.Snes ? Brr.Convert(w, cancelled) : chip == Chip.Nes ? Nes.Convert(w, once) : null; }
+        static Wave Pack(Chip chip, NesLoop loop, Wave w, Func<bool> cancelled) { return chip == Chip.Snes ? Brr.Convert(w, cancelled) : chip == Chip.Nes ? Nes.Convert(w, loop) : null; }
 
         void ShowChip() { hopper.Shaded = chip == Chip.Snes; hopper.Visible = chip != Chip.None; }
 
@@ -802,12 +807,12 @@ namespace SampCheck
             Wave from = picked;
             if (chip == Chip.None) { Swap(from); return; }
             Chip pack = chip;
-            bool once = nesOnce;
+            NesLoop loop = nesLoop;
             converting = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Wave made = null; string problem = null;
-                try { lock (loadGate) made = Pack(pack, once, from, () => id != wanted); }
+                try { lock (loadGate) made = Pack(pack, loop, from, () => id != wanted); }
                 catch (Exception e) { problem = e.Message.Trim(); }
                 try
                 {
@@ -969,7 +974,7 @@ namespace SampCheck
             bool nes = chip == Chip.Nes, open = loopOpen && !nes;
             Bank bank = engine.Wave == null ? null : engine.Wave.Bank;
             ((ThemedButton)loopButton).Faded = nes && (bank == null || !bank.Loops);
-            loopButton.Text = nes && nesOnce && bank != null && bank.Loops ? "\uE8ED" : "\uE8EE";      // the first has a 1 in it
+            loopButton.Text = !nes || bank == null || !bank.Loops ? "\uE8EE" : bank.Once ? "\uE8ED" : nesLoop == NesLoop.Only && bank.Attack ? "\uE72C" : "\uE8EE";      // with a 1 in it for one sample, and a single arrow for just the loop
             Name_(loopButton, !nes ? "Loop it another way" : bank == null ? "In NES mode the loop is always the file's own" : bank.LoopNote);
             nesNote.Text = nes && bank != null ? bank.Made : "";
             FitNote();
@@ -1185,7 +1190,7 @@ namespace SampCheck
             e.S = Num(s, "sustain", e.S, 0, 1); e.R = Num(s, "release", e.R, 0, Envelope.MaxR);
             heavyKinds = Num(s, "heavykinds", 0, 0, 1) == 1;
             var join = (Join)(int)Num(s, "join", 0, 0, (int)Join.Amiga);
-            chip = (Chip)(int)Num(s, "chip", 0, 0, 2); nesOnce = Num(s, "nesonce", 0, 0, 1) == 1;
+            chip = (Chip)(int)Num(s, "chip", 0, 0, 2); nesLoop = (NesLoop)(int)Num(s, "nesloop", 0, 0, 2);
             if (!Array.Exists(Kinds, k => k.Join == join && k.Chip == chip)) chip = Chip.None;
             ShowChip();
             ShowKinds(join);
@@ -1243,7 +1248,7 @@ namespace SampCheck
             put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
             put("attacktension", e.Attack.Tension); put("decaytension", e.Decay.Tension); put("releasetension", e.Release.Tension);
             put("loop", loopBox.SelectedIndex); put("looptype", (int)sectionWay); put("looptypeall", (int)wholeWay);
-            put("chip", (int)chip); put("nesonce", nesOnce ? 1 : 0);
+            put("chip", (int)chip); put("nesloop", (int)nesLoop);
             put("join", (int)engine.Join); put("heavykinds", heavyKinds ? 1 : 0); put("view", waveView.FitLoop ? 1 : 0); put("volume", Math.Round(volume * 100)); put("octave", octaveBox.Value);
             put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("mono", mono ? 1 : 0); put("glide", glideBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("output", outputId); put("outputname", outputName);

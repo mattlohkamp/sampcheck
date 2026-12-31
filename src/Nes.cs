@@ -4,6 +4,9 @@ using System.Threading;
 
 namespace SampCheck
 {
+    /// <summary>What to make of a loop. Hold plays what is before it and then the loop, as two samples. Once writes both out into one, for notes that needn't last longer than that. Only leaves out what is before the loop.</summary>
+    public enum NesLoop { Hold, Once, Only }
+
     /// <summary>A sound as a sample for each key. They are made when they are first needed, or before that in the background.</summary>
     public class Bank
     {
@@ -16,7 +19,7 @@ namespace SampCheck
         public string LoopNote, Made = "";          // what became of the loop, and what it takes in samples, to show beside the button
         public double Round;                        // how long the loop is in the wave that is shown, before rounding, or 0 without one
         public int Start;                           // and where it starts there
-        public bool Loops, Once;                    // whether the file has a loop, and whether it is written out into one sample
+        public bool Loops, Attack, Once;            // whether the file has a loop, and something before it, and whether they are written out into one sample
 
         public Bank(Func<int, Part> make) { this.make = make; }
 
@@ -128,11 +131,12 @@ namespace SampCheck
             public double Into { get { return (from - (wrap - length)) / stretched; } }
         }
 
-        /// <summary>The wave as the NES would play it at its root note, with a bank for all the keys. Once writes a loop out into one sample, for notes that needn't last longer than that.</summary>
-        public static Wave Convert(Wave w, bool once = false)
+        /// <summary>The wave as the NES would play it at its root note, with a bank for all the keys.</summary>
+        public static Wave Convert(Wave file, NesLoop how = NesLoop.Hold)
         {
-            double root = w.Root;       // it may be changed later
-            once &= w.HasLoop;
+            double root = file.Root;       // it may be changed later
+            bool once = how == NesLoop.Once && file.HasLoop, attack = file.HasLoop && file.LoopStart > 0;
+            Wave w = how == NesLoop.Only && attack ? Loop(file) : file;
             var own = new Cut(w, root, 0, once);
             Wave shown = Make(w, own);
             var bank = shown.Bank = new Bank(key =>
@@ -140,7 +144,7 @@ namespace SampCheck
                 var cut = new Cut(w, root, key - (int)Math.Round(root), once);
                 return new Bank.Part { Wave = Make(w, cut), Rate = cut.Rate, Scale = once ? 1 : cut.Step / own.Step };
             });
-            bank.Loops = w.HasLoop; bank.Once = once;
+            bank.Loops = file.HasLoop; bank.Attack = attack; bank.Once = once;
             if (own.Times > 0)
             {
                 // The loop itself is shown once, as it is after it has settled. How often it goes round to fit, and what the level does at first, is no part of the sound.
@@ -160,8 +164,15 @@ namespace SampCheck
                 int start = (int)Math.Round(w.LoopStart / own.Step), end = (int)Math.Min(own.Packed * 8, Math.Round((w.LoopEnd + 1) / own.Step));
                 if (start < end) { shown.LoopStart = start; shown.LoopEnd = end - 1; shown.LoopFails = true; }
             }
-            Describe(w, own, shown, once);
+            Describe(file, own, shown, once, w != file);
             return shown;
+        }
+
+        // Only the loop of a wave.
+        static Wave Loop(Wave w)
+        {
+            Func<float[], float[]> cut = d => { if (d == null) return null; var part = new float[w.LoopLength]; Array.Copy(d, w.LoopStart, part, 0, part.Length); return part; };
+            return new Wave { Path = w.Path, Rate = w.Rate, Data = cut(w.Data), Right = cut(w.Right), LoopStart = 0, LoopEnd = w.LoopLength - 1, Way = w.Way, Root = w.Root };
         }
 
         static Wave Make(Wave w, Cut cut)
@@ -173,7 +184,7 @@ namespace SampCheck
         }
 
         // Gives a converted wave the details of the one it was made from, and says what became of it.
-        static void Describe(Wave w, Cut cut, Wave made, bool once)
+        static void Describe(Wave w, Cut cut, Wave made, bool once, bool only)
         {
             made.Root = w.Root;
             made.Info = w.Info;
@@ -188,8 +199,14 @@ namespace SampCheck
             else if (w.HasLoop && cut.Times == 0) add("", "loop too long, plays once");
             if (cut.Times == 0 && !once && w.Data.Length / cut.Step >= (Most + 1) * 8) add("", "cut to the first " + second);
             if ((cut.Times > 0 || once) && w.Data.Length > w.LoopEnd + 1) add("", "end after the loop left out");
+            if (only) made.Bank.Made = (cut.Times > 0 ? "looped, " : "") + "attack section discarded";
             if (cut.First > 0) made.Bank.Made = "split into 2 DPCM samples: attack, and loop";
-            made.Bank.LoopNote = !w.HasLoop ? "This sound has no loop" : once ? "One sample, with the loop written out. Click to hold notes for as long as you like" : (cut.Times > 0 ? "Notes hold, as the loop is a sample of its own." : "The loop is too long for the NES, so this plays once.") + " Click for one sample of up to " + second;
+            string next = " Click for one sample of up to " + second;
+            made.Bank.LoopNote = !w.HasLoop ? "This sound has no loop"
+                : once ? "One sample, with the loop written out. Click " + (w.LoopStart > 0 ? "for just the loop" : "to hold notes for as long as you like")
+                : cut.Times == 0 ? "The loop is too long for the NES, so this plays once." + (only ? " Click to hear the attack too" : next)
+                : only ? "Just the loop. Click to hear the attack too"
+                : "Notes hold, as the loop is a sample of its own." + next;
         }
 
         /// <summary>One bit for each sample: up if the sound is at least as high as the level so far. The space that is left goes up and down in place.</summary>
