@@ -4,10 +4,6 @@
 
 See the README for what works today.
 
-## Next
-
-- Test on Windows without the Media Feature Pack (N editions), which FLAC, MP3, M4A, AAC and WMA depend on, and on high-DPI screens.
-
 ## Later
 
 - A few simple waveforms as demo sounds.
@@ -16,6 +12,7 @@ See the README for what works today.
 - Save an envelope per sound, in a small text file beside the sample. SFZ is a candidate, since other samplers read it.
 - Edit and save loop points and root note.
 - Custom key maps for playing notes from the computer keyboard.
+- Test on high-DPI screens.
 
 ## Not planned
 
