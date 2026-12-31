@@ -75,6 +75,7 @@ namespace SampCheck
         readonly ComboBox joinBox = Combo(155);
         Wave picked;                        // the file as it is. The engine may have it as a console would.
         Chip chip;                          // which one
+        bool nesMono = true;                // one note at a time for the NES, as it has one channel for samples
         NesLoop nesLoop;                    // what to make of loops for the NES
         readonly Label nesNote = new Label { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Left, Visible = false };       // beside the loop button
         readonly Hopper hopper = new Hopper { Visible = false };
@@ -650,6 +651,9 @@ namespace SampCheck
             var heavy = new ToolStripMenuItem("Show interpolation that takes extra processing (Amiga style, Clean steps)") { Checked = heavyKinds };
             heavy.Click += delegate { heavyKinds = !heavyKinds; ShowKinds(engine.Join); Apply(); };
             menu.Items.Insert(menu.Items.Count - 1, heavy);
+            var single = new ToolStripMenuItem("Lock NES DPCM to mono, like the real thing") { Checked = nesMono };
+            single.Click += delegate { nesMono = !nesMono; ShowMode(); Apply(); };
+            menu.Items.Insert(menu.Items.Count - 1, single);
             var light = new ToolStripMenuItem("Dynamic sample rate (turn on if high notes crackle)") { Checked = engine.Light };
             light.Click += delegate { engine.Light = !engine.Light; };
             menu.Items.Insert(menu.Items.Count - 1, light);
@@ -949,7 +953,7 @@ namespace SampCheck
             if (channel != midi.Channel || shift != was) { ReleaseKeys(); engine.AllOff(); }     // or their note-offs would be missed
             midi.Channel = channel; midi.Transpose = shift;
             midi.Velocity = velocityCheck.Checked;
-            engine.Mono = mono || chip == Chip.Nes; engine.Glide = (float)glideBox.Value / 1000;
+            engine.Mono = mono || chip == Chip.Nes && nesMono; engine.Glide = (float)glideBox.Value / 1000;
             ShowWave();
             ShowEnvelope();
         }
@@ -993,15 +997,15 @@ namespace SampCheck
             Apply();
         }
 
-        /// <summary>Shows Poly or Mono, and the glide if there can be one. The NES is always mono, which the row says when pointed at, as a box that is off can't.</summary>
+        /// <summary>Shows Poly or Mono, and the glide if there can be one, which the NES never has. It can be locked to mono too, which the row says when pointed at, as a box that is off can't.</summary>
         void ShowMode()
         {
-            bool was = loading, nes = chip == Chip.Nes;
+            bool was = loading, nes = chip == Chip.Nes, only = nes && nesMono;
             loading = true;
-            modeBox.SelectedIndex = mono || nes ? 1 : 0;
+            modeBox.SelectedIndex = mono || only ? 1 : 0;
             loading = was;
-            modeBox.Enabled = !nes;
-            tips.SetToolTip(modeBox.Parent, nes ? "The NES plays one sample at a time, so this is always mono, without a glide" : "");
+            modeBox.Enabled = !only;
+            tips.SetToolTip(modeBox.Parent, only ? "The NES plays one sample at a time, so this is locked to mono. Options can unlock it" : "");
             glideLabel.Visible = glideBox.Visible = mono && !nes;
             Control.ControlCollection row = modeBox.Parent.Controls;        // Windows can swap the two the first time they show
             row.SetChildIndex(glideLabel, row.GetChildIndex(modeBox) + 1);
@@ -1189,6 +1193,7 @@ namespace SampCheck
             e.A = Num(s, "attack", e.A, 0, Envelope.MaxA); e.D = Num(s, "decay", e.D, 0, Envelope.MaxD);
             e.S = Num(s, "sustain", e.S, 0, 1); e.R = Num(s, "release", e.R, 0, Envelope.MaxR);
             heavyKinds = Num(s, "heavykinds", 0, 0, 1) == 1;
+            nesMono = Num(s, "nesmono", 1, 0, 1) == 1;
             var join = (Join)(int)Num(s, "join", 0, 0, (int)Join.Amiga);
             chip = (Chip)(int)Num(s, "chip", 0, 0, 2); nesLoop = (NesLoop)(int)Num(s, "nesloop", 0, 0, 2);
             if (!Array.Exists(Kinds, k => k.Join == join && k.Chip == chip)) chip = Chip.None;
@@ -1257,6 +1262,7 @@ namespace SampCheck
             put("theme", (int)Theme.Choice);
             put("playhead", showHeads ? 1 : 0);
             put("replacec4", replaceC4 ? 1 : 0);
+            put("nesmono", nesMono ? 1 : 0);
             put("dynamicrate", engine.Light ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);
