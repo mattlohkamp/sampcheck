@@ -74,6 +74,7 @@ namespace SampCheck
                 FindPeaks(w);
             }
             wave = w; mode = m; way = l; join = j;
+            if (w != null) zoom = Math.Max(1, Math.Min(zoom, MaxZoom));      // the file may be shorter than it was
             Moved();
         }
 
@@ -81,6 +82,12 @@ namespace SampCheck
         double zoom = 1, left;      // 1 shows the whole file. Left is the sample at the left edge. Neither counts while the loop is fitted.
         bool fitLoop;
         public event Action ViewChanged;
+
+        /// <summary>The sample at the left edge, as Keep takes it.</summary>
+        public double Start { get { return left; } }
+
+        /// <summary>Has a file that isn't loaded yet open zoomed in, as it was before.</summary>
+        public void Keep(string path, double zoom, double left) { lastPath = path; this.zoom = zoom; this.left = left; }
 
         void Moved() { Forget(); Invalidate(); if (ViewChanged != null) ViewChanged(); }
 

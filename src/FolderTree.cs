@@ -613,6 +613,57 @@ namespace SampCheck
             return file;
         }
 
+        /// <summary>The folders that are open, each after the one it is in.</summary>
+        public string[] OpenFolders { get { var open = new List<Listing>(); AddOpen(Nodes, open); return open.ConvertAll(l => l.Path).ToArray(); } }
+
+        /// <summary>The first line in view.</summary>
+        public string TopPath { get { return PathOf(TopNode); } }
+
+        /// <summary>Opens these folders again and scrolls back, as far as things are still there. Network folders stay closed, because one that is gone would hold everything up.</summary>
+        public void PutBack(string[] open, string top)
+        {
+            bool was = quiet;
+            quiet = true;
+            BeginUpdate();
+            try
+            {
+                foreach (string path in open)
+                {
+                    TreeNode n = Listed(path);
+                    if (n != null && !n.IsExpanded && n.Nodes.Count > 0 && !IsRemote(path)) n.Expand();
+                }
+            }
+            finally { EndUpdate(); quiet = was; }
+            TreeNode first = top == null ? null : Listed(top);
+            if (first != null) TopNode = first;
+        }
+
+        static bool IsRemote(string path)
+        {
+            try { return path.StartsWith("\\\\") || new DriveInfo(Path.GetPathRoot(path)).DriveType == DriveType.Network; }
+            catch (ArgumentException) { return true; }
+        }
+
+        // The line for a path, if the folders above it are open. The samples folder comes first, so what is in it is found there.
+        TreeNode Listed(string path)
+        {
+            TreeNodeCollection nodes = Nodes;
+            while (true)
+            {
+                TreeNode under = null;
+                foreach (TreeNode n in nodes)
+                {
+                    string at = PathOf(n);
+                    if (at == null) continue;
+                    at = at.TrimEnd('\\');
+                    if (string.Equals(at, path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return n;
+                    if (path.StartsWith(at + "\\", StringComparison.OrdinalIgnoreCase)) { under = n; break; }
+                }
+                if (under == null || !under.IsExpanded) return null;
+                nodes = under.Nodes;
+            }
+        }
+
         // The full path, or null for a line that only says something, such as "(no sound files)".
         static string PathOf(TreeNode n) { return n == null ? null : n.Tag as string; }
         // Drives and the samples folder can be opened and pasted into, but not dragged, renamed or deleted.

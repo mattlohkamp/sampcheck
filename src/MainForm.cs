@@ -44,6 +44,8 @@ namespace SampCheck
         bool loopOpen;                      // the loop settings show. While they don't, the loop is the file's own.
         Panel line, listBox;
         TableLayoutPanel pane;
+        SplitContainer split;               // the folder list, and everything else
+        bool maximized;                     // or was before it was minimized
         readonly EnvelopeView envView;
         readonly Piano piano;
         readonly TextBox info = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, TabStop = false };
@@ -134,6 +136,7 @@ namespace SampCheck
 
             Wire();
             Dictionary<string, string> saved = ReadSettings();
+            PutBack(saved);
             Theme.Apply(this);
             SystemEvents.UserPreferenceChanged += WindowsChanged;
             RefreshDevices();
@@ -146,7 +149,7 @@ namespace SampCheck
 
             string start = open, last;
             if (start == null && saved.TryGetValue("path", out last)) start = last;
-            Shown += delegate { quiet = open == null; if (open != null) Go(open); else if (!string.IsNullOrEmpty(start)) Return(start); else if (Directory.Exists(tree.Samples)) Go(tree.Samples); quiet = false; tree.Focus();
+            Shown += delegate { quiet = open == null; if (open != null) Go(open); else if (!string.IsNullOrEmpty(start)) { Return(start); PutBackViews(saved); } else if (Directory.Exists(tree.Samples)) Go(tree.Samples); quiet = false; tree.Focus();
                 ShowUpdate();
                 if (checkDaily && Math.Abs((DateTime.UtcNow - lastCheck).TotalHours) >= 24) CheckForUpdates();
             };
@@ -270,7 +273,7 @@ namespace SampCheck
             right.Controls.Add(midiRow, 0, 2);
             right.Controls.Add(piano, 0, 3);
 
-            var split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(1100, 600), Margin = new Padding(0), FixedPanel = FixedPanel.Panel1 };
+            split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(1100, 600), Margin = new Padding(0), FixedPanel = FixedPanel.Panel1 };
             split.SplitterDistance = 270; split.SplitterWidth = 6; split.TabStop = false;
             split.Panel1MinSize = 215;
             var left = Table(1, 2);
@@ -966,6 +969,30 @@ namespace SampCheck
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SampCheck", "settings.txt");
         }
 
+        /// <summary>Puts the window and the folder list's edge where they were last time.</summary>
+        void PutBack(Dictionary<string, string> s)
+        {
+            string text; Rectangle place;
+            s.TryGetValue("window", out text);
+            if (Place.Read(text, Array.ConvertAll(Screen.AllScreens, x => x.WorkingArea), out place)) { StartPosition = FormStartPosition.Manual; Bounds = place; }
+            int most = split.Width - split.SplitterWidth - split.Panel1MinSize;        // leaves some of the right side, whatever was saved
+            split.SplitterDistance = (int)Num(s, "sidebar", split.SplitterDistance, split.Panel1MinSize, Math.Max(split.Panel1MinSize, most));
+            maximized = Num(s, "maximized", 0, 0, 1) == 1;
+            if (maximized) WindowState = FormWindowState.Maximized;
+            SizeChanged += delegate { if (WindowState != FormWindowState.Minimized) maximized = WindowState == FormWindowState.Maximized; };
+        }
+
+        /// <summary>Opens the same folders as last time, scrolls back to where the list was, and has the waveform open zoomed as it was. The file itself is still loading.</summary>
+        void PutBackViews(Dictionary<string, string> s)
+        {
+            var open = new List<string>();
+            string path, top;
+            for (int i = 0; s.TryGetValue("open" + i, out path); i++) open.Add(path);
+            s.TryGetValue("top", out top);
+            tree.PutBack(open.ToArray(), top);
+            if (s.TryGetValue("path", out path) && path == lastFile && engine.Wave == null) waveView.Keep(path, Num(s, "zoom", 1, 1, 1e9), Num(s, "left", 0, 0, Wave.MaxSamples));
+        }
+
         Dictionary<string, string> ReadSettings()
         {
             var s = new Dictionary<string, string>();
@@ -1039,6 +1066,11 @@ namespace SampCheck
             put("dynamicrate", engine.Light ? 1 : 0);
             put("updates", checkDaily ? 1 : 0); put("checked", lastCheck.Ticks / TimeSpan.TicksPerHour); put("newest", newest);
             put("preview", previewCheck.Checked ? 1 : 0);
+            if (engine.Wave != null) { put("zoom", waveView.FitLoop ? 1 : waveView.Zoom); put("left", waveView.Start); }
+            string[] open = tree.OpenFolders;
+            for (int i = 0; i < Math.Min(open.Length, 100); i++) put("open" + i, open[i]);
+            put("top", tree.TopPath);
+            put("window", Place.Write(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds)); put("maximized", maximized ? 1 : 0); put("sidebar", split.SplitterDistance);
             string[] paths = recent.Paths;
             for (int i = 0; i < paths.Length; i++) put("recent" + i, paths[i]);
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllLines(settingsPath, lines.ToArray()); } catch (IOException) { } catch (UnauthorizedAccessException) { }

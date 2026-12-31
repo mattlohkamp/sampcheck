@@ -144,6 +144,12 @@ class T {
     if(part=="midi"){var outs=new[]{new Output{Id="a"},new Output{Id="b"}};
       Ok(AudioOut.Target("","a",outs)=="a"&&AudioOut.Target("b","a",outs)=="b","plays through the picked device, or the Windows default");
       Ok(AudioOut.Target("c","a",outs)=="a"&&AudioOut.Target("c","",new Output[0])=="","the default stands in for one that is unplugged");}
+    if(part=="place"){
+    Func<int,int,int,int,System.Drawing.Rectangle> box=(x,y1,w1,h1)=>new System.Drawing.Rectangle(x,y1,w1,h1);var two=new[]{box(0,0,1920,1040),box(-1280,0,1280,984)};System.Drawing.Rectangle at;
+    Ok(Place.Read(Place.Write(box(-900,50,1000,640)),two,out at)&&at==box(-900,50,1000,640),"a window goes back to where it was, on a second screen too");
+    Ok(!Place.Read("-900,50,1000,640",new[]{two[0]},out at)||at.X>=-850,"but not to a screen that is gone");Ok(!Place.Read("-2000,50,700,640",new[]{two[0]},out at)&&!Place.Read("100,-200,1000,640",two,out at)&&!Place.Read("1900,50,1000,640",two,out at),"or where its title bar can't be reached");
+    Ok(Place.Read("0,0,5000,3000",two,out at)&&at==box(0,0,1920,1040),"it is never bigger than its screen");bool any=false;foreach(string bad in new[]{null,"","1,2,3","a,b,c,d","1,2,-5,6","1,2,3,4,5","99999999999,0,9,9"})any|=Place.Read(bad,two,out at);Ok(!any,"and nonsense is ignored");
+    }
     if(part=="recent"){
     var rc=new Recent();for(int i=0;i<25;i++)rc.Add(@"C:\s\"+i+".wav");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"C:\s\24.wav","the newest come first, and the oldest drop off");
     rc.Add(@"c:\S\20.WAV");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"c:\S\20.WAV"&&Array.FindAll(rc.Paths,q=>q.EndsWith("20.wav",StringComparison.OrdinalIgnoreCase)).Length==1,"one opened again moves up, and is there once");
