@@ -53,7 +53,21 @@ namespace SampCheck
         readonly Label played = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(12, 0, 0, 0) };       // the last MIDI note
         readonly Label playback = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
         readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, Margin = new Padding(12, 0, 6, 0) };
-        readonly ComboBox joinBox = Combo(150, "Smooth interpolation", "Straight interpolation", "Hard steps");
+        class Kind
+        {
+            public readonly Join Join; public readonly bool Heavy; readonly string name;
+            public Kind(Join join, string name, bool heavy = false) { Join = join; this.name = name; Heavy = heavy; }
+            public override string ToString() { return Heavy ? name + " (extra CPU)" : name; }
+        }
+        // From the softest to the crunchiest, by ear
+        static readonly Kind[] Kinds =
+        {
+            new Kind(Join.Smooth, "Smooth interpolation"), new Kind(Join.Gaussian, "Gaussian (SNES style)"), new Kind(Join.Cubic, "Cubic interpolation"),
+            new Kind(Join.Cosine, "Cosine interpolation"), new Kind(Join.Straight, "Straight interpolation"),
+            new Kind(Join.Amiga, "Amiga style", true), new Kind(Join.CleanSteps, "Clean steps", true), new Kind(Join.Steps, "Hard steps")
+        };
+        bool heavyKinds;                    // whether the ones that take extra processing are listed
+        readonly ComboBox joinBox = Combo(155);
         readonly ComboBox loopBox = Combo(105, "Loop none", "Loop section", "Loop all"), wayBox = Combo(95);
         readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), outputBox = Combo(330);
         readonly CheckBox velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
@@ -568,6 +582,9 @@ namespace SampCheck
             var playhead = new ToolStripMenuItem("Show the playhead in the waveform") { Checked = showHeads };
             playhead.Click += delegate { showHeads = !showHeads; };
             menu.Items.Insert(menu.Items.Count - 1, playhead);
+            var heavy = new ToolStripMenuItem("Show interpolation that takes extra processing (Amiga style, Clean steps)") { Checked = heavyKinds };
+            heavy.Click += delegate { heavyKinds = !heavyKinds; ShowKinds(engine.Join); Apply(); };
+            menu.Items.Insert(menu.Items.Count - 1, heavy);
             var light = new ToolStripMenuItem("Dynamic sample rate (turn on if high notes crackle)") { Checked = engine.Light };
             light.Click += delegate { engine.Light = !engine.Light; };
             menu.Items.Insert(menu.Items.Count - 1, light);
@@ -750,10 +767,23 @@ namespace SampCheck
             if (info.ScrollBars != bars) info.ScrollBars = bars;
         }
 
+        /// <summary>Lists the kinds of interpolation that are turned on, and picks one. Hard steps stand in for the other steps while those are turned off.</summary>
+        void ShowKinds(Join pick)
+        {
+            bool was = loading;
+            loading = true;
+            Kind[] shown = Array.FindAll(Kinds, k => heavyKinds || !k.Heavy);
+            joinBox.Items.Clear();
+            joinBox.Items.AddRange(shown);
+            int i = Array.FindIndex(shown, k => k.Join == pick);
+            joinBox.SelectedIndex = i >= 0 ? i : Array.FindIndex(shown, k => k.Join == Join.Steps);
+            loading = was;
+        }
+
         void Apply()
         {
             if (loading) return;
-            engine.Join = (Join)joinBox.SelectedIndex;
+            engine.Join = ((Kind)joinBox.SelectedItem).Join;
             engine.Loop = (LoopMode)loopBox.SelectedIndex;
             engine.Way = engine.Loop == LoopMode.Whole ? wholeWay : sectionWay;
             SetVolume(volume);
@@ -945,7 +975,8 @@ namespace SampCheck
             Envelope e = engine.Env;
             e.A = Num(s, "attack", e.A, 0, Envelope.MaxA); e.D = Num(s, "decay", e.D, 0, Envelope.MaxD);
             e.S = Num(s, "sustain", e.S, 0, 1); e.R = Num(s, "release", e.R, 0, Envelope.MaxR);
-            joinBox.SelectedIndex = (int)Num(s, "join", 0, 0, 2);
+            heavyKinds = Num(s, "heavykinds", 0, 0, 1) == 1;
+            ShowKinds((Join)(int)Num(s, "join", 0, 0, Kinds.Length - 1));
             waveView.FitLoop = Num(s, "view", 0, 0, 1) == 1;
             channelBox.SelectedIndex = (int)Num(s, "channel", 0, 0, 16);
             transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
@@ -997,7 +1028,7 @@ namespace SampCheck
             put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
             put("attacktension", e.Attack.Tension); put("decaytension", e.Decay.Tension); put("releasetension", e.Release.Tension);
             put("loop", loopBox.SelectedIndex); put("looptype", (int)sectionWay); put("looptypeall", (int)wholeWay);
-            put("join", joinBox.SelectedIndex); put("view", waveView.FitLoop ? 1 : 0); put("volume", Math.Round(volume * 100)); put("octave", octaveBox.Value);
+            put("join", (int)engine.Join); put("heavykinds", heavyKinds ? 1 : 0); put("view", waveView.FitLoop ? 1 : 0); put("volume", Math.Round(volume * 100)); put("octave", octaveBox.Value);
             put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("output", outputId); put("outputname", outputName);
             put("editing", tree.Editable ? 1 : 0);

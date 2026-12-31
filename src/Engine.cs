@@ -3,7 +3,11 @@ using System.Collections.Generic;
 
 namespace SampCheck
 {
-    public enum Join { Smooth, Straight, Steps }
+    /// <summary>
+    /// How to get from one sample to the next. Cosine and Cubic are curves through the samples. Gaussian blends four of them, much as the SNES did, which dulls the sound.
+    /// CleanSteps are steps without the overtones that are too high to play and would come out off key. Amiga is the same through a soft lowpass filter, like the one in an Amiga 500.
+    /// </summary>
+    public enum Join { Smooth, Straight, Steps, Cosine, Cubic, Gaussian, CleanSteps, Amiga }
 
     /// <summary>Section is the loop stored in the file. Without one, the file plays once.</summary>
     public enum LoopMode { Off, Section, Whole }
@@ -49,6 +53,8 @@ namespace SampCheck
         const int Zero = 16, Res = 256;     // sinc half-width in samples, table steps per sample
         static readonly float[] Table = MakeTable();
 
+        static readonly float[] Sums = MakeSums();
+
         static double Bessel(double x)
         {
             double sum = 1, term = 1;
@@ -66,6 +72,64 @@ namespace SampCheck
                 t[i] = (float)(Math.Sin(Math.PI * x) / (Math.PI * x) * Bessel(8 * Math.Sqrt(1 - r * r)) / Bessel(8));
             }
             return t;
+        }
+
+        // The area under the sinc up to each point, from 0 on its far left to 1 on its far right.
+        static float[] MakeSums()
+        {
+            var t = new float[2 * Zero * Res + 2];
+            double sum = 0;
+            for (int i = 1; i < t.Length; i++) { sum += (Table[Math.Min(Zero * Res, Math.Abs(i - 1 - Zero * Res))] + Table[Math.Min(Zero * Res, Math.Abs(i - Zero * Res))]) / 2.0; t[i] = (float)sum; }
+            for (int i = 0; i < t.Length; i++) t[i] = (float)(t[i] / sum);
+            return t;
+        }
+
+        static double Sum(double x)
+        {
+            x = (x + Zero) * Res;
+            if (x <= 0) return 0;
+            if (x >= 2 * Zero * Res) return 1;
+            int i = (int)x;
+            return Sums[i] + (Sums[i + 1] - Sums[i]) * (x - i);
+        }
+
+        // Steps with everything above the highest note that can be played filtered out: each sample counts for as much of the filter as its step covers.
+        static double Clean(float[] d, float[] r, int wrap, int len, double pos, double step, out double right, int turn, long stop)
+        {
+            right = 0;
+            double wide = Math.Min(step, 16), half = Zero * wide;
+            long first = Math.Max(0, (long)Math.Floor(pos - half)), last = (long)Math.Floor(pos + half);
+            if (len == 0) last = Math.Min(last, wrap - 1);
+            else if (stop < long.MaxValue) last = Math.Min(last, stop + d.Length - turn - 1);
+            if (first > last) return 0;
+            long at = first < wrap ? first : wrap - len + (first - wrap) % len;
+            double sum = 0, other = 0, before = Sum((first - pos) / wide);
+            for (long k = first; k <= last; k++)
+            {
+                double after = Sum((k + 1 - pos) / wide), weight = after - before;
+                before = after;
+                long from = k >= stop ? turn + (k - stop) : at < turn ? at : 2L * turn - 1 - at;
+                sum += d[from] * weight;
+                if (r != null) other += r[from] * weight;
+                if (++at == wrap) at = wrap - len;
+            }
+            right = other;
+            return sum;
+        }
+
+        // The weights of the samples before, at, after and two after a position, which is f past the second.
+        static void Four(Join join, double f, out double a, out double b, out double c, out double e)
+        {
+            if (join == Join.Cubic)
+            {
+                a = f * (-.5 + f * (1 - .5 * f)); b = 1 + f * f * (1.5 * f - 2.5);
+                c = f * (.5 + f * (2 - 1.5 * f)); e = f * f * (.5 * f - .5);
+                return;
+            }
+            const double Narrow = 1.26;     // about as wide as the one in the SNES
+            a = Math.Exp(-Narrow * (1 + f) * (1 + f)); b = Math.Exp(-Narrow * f * f); c = Math.Exp(-Narrow * (1 - f) * (1 - f)); e = Math.Exp(-Narrow * (2 - f) * (2 - f));
+            double all = a + b + c + e;
+            a /= all; b /= all; c /= all; e /= all;
         }
 
         /// <summary>After reaching wrap, the last len samples before it repeat. If len is 0 it ends there. Position counts up without wrapping. Step is how far it moves per output sample.
@@ -87,9 +151,17 @@ namespace SampCheck
                 if (r != null) right = Get(r, i, wrap, len, turn, stop);
                 return Get(d, i, wrap, len, turn, stop);
             }
-            if (join == Join.Straight)
+            if (join == Join.CleanSteps || join == Join.Amiga) return Clean(d, r, wrap, len, pos, step, out right, turn, stop);
+            if (join == Join.Cubic || join == Join.Gaussian)
             {
-                double f = pos - i, a = Get(d, i, wrap, len, turn, stop);
+                double a, b, c, e;
+                Four(join, pos - i, out a, out b, out c, out e);
+                if (r != null) right = Get(r, i - 1, wrap, len, turn, stop) * a + Get(r, i, wrap, len, turn, stop) * b + Get(r, i + 1, wrap, len, turn, stop) * c + Get(r, i + 2, wrap, len, turn, stop) * e;
+                return Get(d, i - 1, wrap, len, turn, stop) * a + Get(d, i, wrap, len, turn, stop) * b + Get(d, i + 1, wrap, len, turn, stop) * c + Get(d, i + 2, wrap, len, turn, stop) * e;
+            }
+            if (join == Join.Straight || join == Join.Cosine)
+            {
+                double f = join == Join.Cosine ? (1 - Math.Cos(Math.PI * (pos - i))) / 2 : pos - i, a = Get(d, i, wrap, len, turn, stop);
                 if (r != null) { double b = Get(r, i, wrap, len, turn, stop); right = b + (Get(r, i + 1, wrap, len, turn, stop) - b) * f; }
                 return a + (Get(d, i + 1, wrap, len, turn, stop) - a) * f;
             }
@@ -177,6 +249,7 @@ namespace SampCheck
             public double End;                  // where the sound is over, or infinity
             public int Note, Stage;             // stages: 0 attack, 1 decay, 2 sustain, 3 release
             public double Pos, Ratio, Gain, Phase, Level, From, ReleaseTime;
+            public double Low, LowRight;        // what the Amiga's filter has let through so far
             public double Hold = -1;           // seconds until a preview lets go, or negative for a played note
         }
 
@@ -310,6 +383,7 @@ namespace SampCheck
             {
                 Join join = Join;
                 float volume = Volume;
+                double pass = 1 - Math.Exp(-2 * Math.PI * 4400 / rate);
                 for (int n = voices.Count - 1; n >= 0; n--)
                 {
                     Voice v = voices[n];
@@ -322,6 +396,7 @@ namespace SampCheck
                         if (v.Hold >= 0 && v.Stage > 0 && v.Stage < 3 && (v.Hold -= 1.0 / rate) <= 0) { Release(v, -1); v.Hold = 0; }
                         if (!Advance(v, rate) || v.Pos > v.End + 16) { alive = false; break; }
                         double right, left = level > 0 ? v.Thin.At(level, v.Pos, step, out right) : Reader.At(v.Wave.Data, v.Wave.Right, v.Wrap, v.Length, v.Pos, step, join, out right, v.Turn, v.Stop), gain = v.Level * v.Gain * volume;
+                        if (join == Join.Amiga) { left = v.Low += (left - v.Low) * pass; right = v.LowRight += (right - v.LowRight) * pass; }
                         output[i * 2] += (float)(left * gain);
                         output[i * 2 + 1] += (float)((v.Wave.Right == null ? left : right) * gain);
                         v.Pos += step;

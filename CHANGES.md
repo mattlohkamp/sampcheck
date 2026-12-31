@@ -8,10 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Click the name of the open sound for a list of the ones you played recently.
 - A few demo loops to play with, in SampCheckSamples at the top of the folder list.
+- More kinds of interpolation: Gaussian, much like the SNES, plus Cubic and Cosine. Amiga style and Clean steps take extra processing, so turn them on under Options first.
 - "Dynamic sample rate", under Options. Turn it on if high notes crackle, mostly with 96 or 192 kHz files. It takes some extra memory.
 
 ### Changed
 
+- The list of interpolation goes from the softest to the crunchiest.
 - On N editions of Windows, the message about the missing Media Feature Pack says where to get it.
 
 ### Fixed

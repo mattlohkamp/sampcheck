@@ -66,6 +66,7 @@ namespace SampCheck
         /// <summary>A different file is shown whole again. The same one, loaded again, stays where it was.</summary>
         public void Show(Wave w, Join j, LoopMode m, LoopWay l = LoopWay.Saved)
         {
+            if (j == Join.CleanSteps || j == Join.Amiga) j = Join.Steps;        // drawn as what they start from
             if (w != null && w != wave)
             {
                 if (w.Path != lastPath) { zoom = 1; left = 0; }
