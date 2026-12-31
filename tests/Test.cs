@@ -137,6 +137,14 @@ class T {
     if(part=="midi"){var outs=new[]{new Output{Id="a"},new Output{Id="b"}};
       Ok(AudioOut.Target("","a",outs)=="a"&&AudioOut.Target("b","a",outs)=="b","plays through the picked device, or the Windows default");
       Ok(AudioOut.Target("c","a",outs)=="a"&&AudioOut.Target("c","",new Output[0])=="","the default stands in for one that is unplugged");}
+    if(part=="keys"){
+    Func<int,int,int> key=(vk,scan)=>NoteKeys.Note(NoteKeys.Scan((IntPtr)vk,(IntPtr)(1|(long)scan<<16)));
+    Ok(key(0x5A,0x2C)==48&&key(0x51,0x10)==60&&key(0xBF,0x35)==64&&key(0x50,0x19)==76,"Z is C3, Q is C4, and the rows end on / and P");
+    Ok(key(0x59,0x2C)==48&&key(0x5A,0x15)==69&&key(0x57,0x2C)==48&&key(0x41,0x10)==60&&key(0xBD,0x35)==64,"German and French keys play by where they are");
+    Ok(key(0x6F,0x135)==-1&&key(0x41,0x1E)==-1&&key(0x31,0x02)==-1&&key(0xBD,NoteKeys.OctaveDown)==-1&&key(0xBB,NoteKeys.OctaveUp)==-1,"other keys play nothing, the number pad's / included");
+    Ok(NoteKeys.Scan((IntPtr)0x5A,(IntPtr)unchecked((int)0xC02C0001))==0x2C,"letting go is the same key as pressing");
+    Ok(key(0x20,0)==-1&&NoteKeys.Scan((IntPtr)0x20,(IntPtr)1)==0x39,"a key sent without its place is looked up");
+    }
     if(part=="ways"){
     var four=new Wave{Rate=R,Data=new float[]{0,1,2,3,9},LoopStart=1,LoopEnd=3};int wr,le,tu;
     Func<LoopMode,LoopWay,string> seq=(lm,lw)=>{four.Unfold(lm,lw,out wr,out le,out tu);string q="";for(int i=0;i<14;i++)q+=Reader.At(four.Data,wr,le,i,1,Join.Steps,tu);return q;};

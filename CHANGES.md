@@ -2,6 +2,12 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - Unreleased
+
+### Fixed
+
+- The note keys keep their piano shape on every keyboard layout, such as German or French. The octave keys are always the two to the right of the 0.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

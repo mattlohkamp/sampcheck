@@ -7,7 +7,6 @@ See the README for what works today.
 ## Next
 
 - Keep high sample rates affordable: 8 notes from a 192 kHz file, two octaves up, took about 60% of the available time.
-- Make the note keys follow their physical position, whatever the keyboard layout.
 - Test on Windows without the Media Feature Pack (N editions), which FLAC, MP3, M4A, AAC and WMA depend on, and on high-DPI screens.
 
 ## Later
@@ -17,6 +16,7 @@ See the README for what works today.
 - A small set of effects: tremolo, vibrato, panbrello and portamento, with per-effect envelopes.
 - Save an envelope per sound, in a small text file beside the sample. SFZ is a candidate, since other samplers read it.
 - Edit and save loop points and root note.
+- Custom key maps for playing notes from the computer keyboard.
 
 ## Not planned
 

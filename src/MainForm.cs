@@ -10,7 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SampCheck")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
 // Windows' own DLLs come only from Windows' own folder, never from beside the app, which may be somewhere like Downloads.
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
@@ -24,17 +24,13 @@ namespace SampCheck
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int message, IntPtr w, IntPtr l);
 
-        // Computer keyboard, as in a tracker: Z is C3 and Q is C4. The rows overlap.
-        static readonly Keys[] Lower = { Keys.Z, Keys.S, Keys.X, Keys.D, Keys.C, Keys.V, Keys.G, Keys.B, Keys.H, Keys.N, Keys.J, Keys.M, Keys.Oemcomma, Keys.L, Keys.OemPeriod, Keys.OemSemicolon, Keys.OemQuestion };
-        static readonly Keys[] Upper = { Keys.Q, Keys.D2, Keys.W, Keys.D3, Keys.E, Keys.R, Keys.D5, Keys.T, Keys.D6, Keys.Y, Keys.D7, Keys.U, Keys.I, Keys.D9, Keys.O, Keys.D0, Keys.P };
-
         class Amount { public NumericUpDown Box; public double Max; public Func<double> Get; }
 
         readonly Engine engine = new Engine();
         readonly AudioOut audio;
         readonly MidiTurn midiTurn;
         readonly MidiIn midi;
-        readonly Dictionary<Keys, int> held = new Dictionary<Keys, int>();
+        readonly Dictionary<int, int> held = new Dictionary<int, int>();     // from scan code to note
         readonly List<Amount> amounts = new List<Amount>();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 15 };
         readonly string settingsPath = SettingsPath();
@@ -847,11 +843,11 @@ namespace SampCheck
             }
             if (m.Msg != 0x100 && m.Msg != 0x101) return false;
             var key = (Keys)(int)((long)m.WParam & 0xFFFF);
-            int note;
+            int note, scan = NoteKeys.Scan(m.WParam, m.LParam);
             if (m.Msg == 0x101)
             {
-                if (!held.TryGetValue(key, out note)) return false;
-                held.Remove(key);
+                if (!held.TryGetValue(scan, out note)) return false;
+                held.Remove(scan);
                 if (!held.ContainsValue(note)) engine.NoteOff(note);
                 return true;
             }
@@ -863,15 +859,15 @@ namespace SampCheck
             if (number && ((key >= Keys.D0 && key <= Keys.D9) || key == Keys.OemMinus || key == Keys.OemPeriod)) return false;
 
             if (key == Keys.Escape) { if (!tree.StopPan()) StopAll(); return true; }
-            if (key == Keys.OemMinus || key == Keys.Oemplus) { if (key == Keys.Oemplus) octaveBox.UpButton(); else octaveBox.DownButton(); return true; }
-            int i = Array.IndexOf(Lower, key), j = Array.IndexOf(Upper, key);
-            if (i < 0 && j < 0) return false;
+            if (scan == NoteKeys.OctaveDown || scan == NoteKeys.OctaveUp) { if (scan == NoteKeys.OctaveUp) octaveBox.UpButton(); else octaveBox.DownButton(); return true; }
+            note = NoteKeys.Note(scan);
+            if (note < 0) return false;
             // A key still down from before the last file change stays silent until it is pressed again.
             bool repeat = ((long)m.LParam & 0x40000000) != 0;
-            if (!repeat && !held.ContainsKey(key))
+            if (!repeat && !held.ContainsKey(scan))
             {
-                note = (i >= 0 ? 48 + i : 60 + j) + shift;
-                held[key] = note;
+                note += shift;
+                held[scan] = note;
                 engine.NoteOn(note, 1);
             }
             return true;
