@@ -21,6 +21,7 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
   ![An ADSR envelope with draggable points](docs/envelope.png)
 
+- Hear how a sample would come out on a SNES, and whether its loop would survive the trip.
 - Play it poly, or mono with a glide between notes.
 - Click the file name to get back to something you played earlier.
 - It opens right where you left off: same folders, same sound, same window.

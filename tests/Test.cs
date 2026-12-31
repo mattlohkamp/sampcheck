@@ -168,6 +168,24 @@ class T {
     en=solo(0);en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/4,R);double far=en.Heads()[0].Pos;en.NoteOn(62,1);Run(en,480,R);var hd=en.Heads();Ok(hd[hd.Count-1].Pos<far/2,"with no glide each note starts the sound again");
     en=solo(.05f);en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/50,R);far=en.Heads()[0].Pos;en.NoteOn(62,1);Run(en,480,R);hd=en.Heads();Ok(hd.Count==1&&hd[0].Pos>far,"with one it goes on");
     }
+    if(part=="snes"){
+    // Blocks worked out by hand from the way the chip does it: size 12 and no guess, then the first guess from what came before.
+    var b1=Brr.Decode(new byte[]{0xC0,0x7F,0x80,0,0,0,0,0,0x10, 0x07,0,0,0,0,0,0,0,0});var b2=new[]{28672,-4096,-32768,0,0,0,0,0,0,0,0,0,0,0,4096,0};bool hand=true;for(int i=0;i<16;i++)hand&=b1[i]==b2[i]/32768f;Ok(hand&&b1.Length==32,"reads a block with no guess");
+    b1=Brr.Decode(new byte[]{0xC0,0,0,0,0,0,0,0,0x01, 0x04,0,0,0,0,0,0,0,0});Ok(b1[15]==4096/32768f&&b1[16]==3840/32768f&&b1[17]==3600/32768f,"and one that leans on the sample before");
+    Func<float[],int,int,Wave> mk=(q,ls,le)=>new Wave{Path="x",Rate=32000,Data=q,LoopStart=ls,LoopEnd=le};Func<Wave,string,string> says=(w1,k)=>{foreach(var kv in w1.Info)if(kv.Key==k)return kv.Value;return "";};
+    Func<float[],float[],int,double> snr=(p,q,n)=>{double s=0,er=0;for(int i=0;i<n;i++){s+=p[i]*p[i];er+=(p[i]-q[i])*(p[i]-q[i]);}return 10*Math.Log10(s/er);};
+    Func<int,Func<int,double>,float[]> fill=(n,g)=>{var q=new float[n];for(int i=0;i<n;i++)q[i]=(float)g(i);return q;};
+    var song=fill(32000,i=>.5*Math.Sin(i*.05)+.2*Math.Sin(i*.31));var sn=Brr.Convert(mk(song,-1,-1));Console.WriteLine("  signal to noise {0:0} dB",snr(song,sn.Data,32000));Ok(snr(song,sn.Data,32000)>35&&sn.Data.Length==32000&&!sn.HasLoop,"a sound comes out much as it went in");
+    var noise=new Random(3);var loud=fill(16000,i=>noise.NextDouble()*2-1);var ln=Brr.Convert(mk(loud,-1,-1));double worst3=0;for(int i=0;i<16000;i++)worst3=Math.Max(worst3,Math.Abs(loud[i]-ln.Data[i]));Console.WriteLine("  loudest noise: {0:0} dB, worst sample off by {1:0.00}",snr(loud,ln.Data,16000),worst3);Ok(worst3<.8,"the loudest noise never wraps round");
+    var lp=Brr.Convert(mk(song,1600,3199));Ok(lp.LoopStart==1600&&lp.LoopEnd==3199&&lp.Data.Length==3200&&says(lp,"SNES loop")=="fits"&&says(lp,"SNES cuts").StartsWith("28"),"a loop on multiples of 16 fits, and what is after it is cut: "+says(lp,"SNES cuts"));
+    var code=Brr.Encode(i=>song[i],3200,1600);var twice=new byte[code.Length+code.Length/2];Array.Copy(code,twice,code.Length);Array.Copy(code,code.Length/2,twice,code.Length,code.Length/2);var round=Brr.Decode(twice);bool same3=true;for(int i=0;i<1600;i++)same3&=round[3200+i]==round[1600+i];Ok(same3&&code.Length==1800&&(code[1791]&3)==3&&(code[0]&3)==0,"the second time round is the same as the first");
+    var odd=Brr.Convert(mk(song,100,199));Ok(odd.LoopStart==96&&odd.LoopEnd==207&&says(odd,"SNES loop").Contains("start 100 and length 100")&&says(odd,"SNES tuning")=="-196 cents in the loop","one that doesn't fit goes out of tune: "+says(odd,"SNES loop")+", "+says(odd,"SNES tuning"));
+    var pp=mk(song,1600,3199);pp.Way=LoopWay.PingPong;var pq=Brr.Convert(pp);bool mirror=true;for(int i=0;i<1600;i++)mirror&=Math.Abs(pq.Data[3200+i]-song[3199-i])<.05;Ok(pq.Data.Length==4800&&pq.LoopStart==1600&&pq.Way==LoopWay.Forward&&mirror,"a ping-pong loop is written out");
+    pp.Way=LoopWay.Forward;pp.LoopCount=3;Ok(Brr.Convert(pp).LoopStop(LoopMode.Section,LoopWay.Saved)==long.MaxValue,"a play count is ignored");
+    var stw=mk(song,-1,-1);stw.Right=loud.Length>0?fill(32000,i=>song[31999-i]):null;var sts=Brr.Convert(stw);Ok(sts.Right!=null&&snr(stw.Right,sts.Right,32000)>35&&says(sts,"SNES size")=="36,000 bytes","both sides of a stereo sound: "+says(sts,"SNES size"));
+    Ok(Brr.Convert(mk(new float[]{.5f},-1,-1)).Data.Length==16&&Brr.Convert(mk(song,0,31999),()=>true)==null,"one sample is padded, and it can be cancelled");
+    var big=fill(1000000,i=>.5*Math.Sin(i*.05));var sw4=Stopwatch.StartNew();var bg=Brr.Convert(mk(big,-1,-1));Console.WriteLine("  core time, a million samples: {0} ms",sw4.ElapsedMilliseconds);Ok(says(bg,"SNES size").EndsWith("too big for its 64 KB"),"says when it is too big");
+    }
     if(part=="recent"){
     var rc=new Recent();for(int i=0;i<25;i++)rc.Add(@"C:\s\"+i+".wav");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"C:\s\24.wav","the newest come first, and the oldest drop off");
     rc.Add(@"c:\S\20.WAV");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"c:\S\20.WAV"&&Array.FindAll(rc.Paths,q=>q.EndsWith("20.wav",StringComparison.OrdinalIgnoreCase)).Length==1,"one opened again moves up, and is there once");
