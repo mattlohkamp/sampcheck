@@ -93,7 +93,8 @@ namespace SampCheck
     public class WaveView : Canvas
     {
         Wave wave; Join join; LoopMode mode; LoopWay way;
-        public string Message = "Pick a sound file on the left";
+        public const string PickOne = "Pick a sound file on the left";
+        public string Message = PickOne;
 
         public override void ApplyTheme() { Forget(); base.ApplyTheme(); }
 

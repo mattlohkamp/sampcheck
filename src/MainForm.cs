@@ -152,6 +152,7 @@ namespace SampCheck
             playButton.Margin = new Padding(0, 1, 0, 1); playButton.Enabled = false;
             Build();
             title.Font = new Font("Segoe UI Semibold", 11f);
+            title.Text = NoSample;
             title.Padding = new Padding(0, 0, Arrow, 0);
             tree.Samples = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SampCheckSamples");
             info.Font = new Font("Consolas", 9f);
@@ -708,17 +709,19 @@ namespace SampCheck
 
         void PaintArrow(Graphics g)
         {
-            if (recent.Paths.Length == 0) return;
+            if (recent.Paths.Length == 0 && lastFile == "") return;
             float u = Unit, x = title.Width - 10 * u, y = title.Height / 2f;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using (var pen = new Pen(Theme.Dim, 1.5f * u)) g.DrawLines(pen, new[] { new PointF(x - 4 * u, y - 1.5f * u), new PointF(x, y + 2.5f * u), new PointF(x + 4 * u, y - 1.5f * u) });
         }
 
-        /// <summary>The sounds that were opened last, each with the folder it is in.</summary>
+        const string NoSample = "<no sample>";
+
+        /// <summary>The sounds that were opened last, each with the folder it is in, and a way to close the one that is open.</summary>
         void ShowRecent()
         {
             string[] paths = recent.Paths;
-            if (paths.Length == 0) return;
+            if (paths.Length == 0 && lastFile == "") return;
             var menu = new ContextMenuStrip();
             foreach (string p in paths)
             {
@@ -726,8 +729,12 @@ namespace SampCheck
                 menu.Items.Add(new ToolStripMenuItem(Path.GetFileName(path).Replace("&", "&&"), null, delegate { OpenRecent(path); })
                     { ShortcutKeyDisplayString = Path.GetFileName(Path.GetDirectoryName(path)), ToolTipText = path, Checked = string.Equals(path, lastFile, StringComparison.OrdinalIgnoreCase) });
             }
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem("Clear this list", null, delegate { recent.Clear(); title.Invalidate(); }));
+            if (paths.Length > 0)
+            {
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(new ToolStripMenuItem("Clear this list", null, delegate { recent.Clear(); title.Invalidate(); }));
+            }
+            menu.Items.Add(new ToolStripMenuItem(NoSample, null, delegate { CloseFile(); }) { Checked = lastFile == "" });
             menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((Action)menu.Dispose); };
             menu.Show(title, 0, title.Height);
         }
@@ -744,7 +751,7 @@ namespace SampCheck
 
         void ShowHistory()
         {
-            title.Cursor = history == 0 ? Cursors.Default : Cursors.Hand;
+            title.Cursor = Cursors.Hand;
             tips.SetToolTip(title, history == 0 ? "" : "Recently played");
             title.Invalidate();
         }
@@ -783,6 +790,26 @@ namespace SampCheck
                 if (path != null) Go(path);
             }
             catch (Exception e) { error = "Can't browse: " + e.Message.Trim(); }
+        }
+
+        /// <summary>Goes back to having no sound open.</summary>
+        void CloseFile()
+        {
+            wanted++;       // drops one that is still loading
+            lastFile = error = info.Text = "";
+            tree.Watch("");
+            held.Clear();
+            engine.Wave = picked = null;
+            waiting = converting = reloaded = playLoaded = false;
+            title.Text = NoSample; title.Invalidate();
+            waveView.Message = WaveView.PickOne;
+            ShowWays();
+            ShowWave();
+            // Its folder takes over in the list, so that the same file can be picked again, and isn't opened again next time.
+            TreeNode n = tree.SelectedNode;
+            if (n != null && n.Parent != null && n.Tag is string && Wave.IsSound((string)n.Tag)) tree.SelectedNode = n.Parent;
+            else if (Wave.IsSound(pathBox.Text)) pathBox.Text = "";
+            tree.Focus();
         }
 
         /// <summary>Reads the file in the background. Picking another one first abandons this one.</summary>
