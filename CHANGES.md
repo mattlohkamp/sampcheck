@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - "Use better MIDI device names", under Options, adds the brand and model to names like "USB O2". It is experimental, and off unless you turn it on. The list of devices is now only as wide as it needs to be.
 - Close the open sound with "<no sample>", at the bottom of the list under its name.
 - The path box has an x to clear it, and turns red for a moment when a path can't be opened.
+- Tab to a number to select it, so you can type one value after another.
 - The list of interpolation goes from the softest to the crunchiest.
 - On N editions of Windows, the message about the missing Media Feature Pack says where to get it.
 

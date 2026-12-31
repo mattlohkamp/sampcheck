@@ -188,7 +188,10 @@ namespace SampCheck
         static CheckBox Check(string text) { return new ThemedCheck { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 3, 3, 3) }; }
         static NumericUpDown Number(decimal min, decimal max, int places, int width)
         {
-            return new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = places, Width = width, BorderStyle = BorderStyle.FixedSingle, Anchor = AnchorStyles.Left };
+            var n = new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = places, Width = width, BorderStyle = BorderStyle.FixedSingle, Anchor = AnchorStyles.Left };
+            // Tabbing to it selects the number, ready to type another. This waits until the box that was left has applied its own. A click puts the cursor where it lands.
+            n.Enter += delegate { if (MouseButtons == MouseButtons.None) n.BeginInvoke((Action)(() => n.Select(0, n.Text.Length))); };
+            return n;
         }
         static Label Text_(string text) { return new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 3, 0) }; }
         static Button Push(string text, EventHandler click)
