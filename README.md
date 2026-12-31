@@ -8,11 +8,12 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
 ![A folder tree of samples, with marks on the files that have a root note or a loop](docs/files.png)
 
+- Comes with a few tiny demo loops, so there's something to play with right away.
 - SampCheck uses the loop points and root note saved in your samples (or loops the whole file). Forward, ping-pong and backward loops all play the way they're meant to, or you can try a different one.
 
   ![A waveform with its loop highlighted, next to the file's details](docs/waveform.png)
 
-- Choose how tiny low-rate samples are played/interpolated (nice smooth sines or crunchy/gritty hard lines)
+- Choose how tiny low-rate samples are played/interpolated, from nice smooth sines, to soft and SNES-ish, to crunchy/gritty hard steps.
 - Hit play to hear a sound go on until you stop it. The stop button (or Esc) cuts everything, stuck MIDI notes included.
 - Watch the playhead run through the waveform and spin around the loop.
 - Zoom in with the mouse wheel and drag to look around, right down to the single samples.
@@ -20,6 +21,8 @@ Just open your hoard in SampCheck, click through the files, configure your ADSR 
 
   ![An ADSR envelope with draggable points](docs/envelope.png)
 
+- Click the file name to get back to something you played earlier.
+- It opens right where you left off: same folders, same sound, same window.
 - Open folders update automatically if you change them outside of SampCheck.
 - Right-click any folder in Windows and pick "SampCheck Here" to start listening.
 - Supports dark mode! (and light mode, you sickos)
