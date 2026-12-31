@@ -111,6 +111,7 @@ namespace SampCheck
             playButton.Margin = new Padding(0, 1, 0, 1); playButton.Enabled = false;
             Build();
             title.Font = new Font("Segoe UI Semibold", 11f);
+            tree.Samples = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SampCheckSamples");
             info.Font = new Font("Consolas", 9f);
             ResumeLayout(true);
 
@@ -128,7 +129,7 @@ namespace SampCheck
 
             string start = open, last;
             if (start == null && saved.TryGetValue("path", out last)) start = last;
-            Shown += delegate { quiet = open == null; if (open != null) Go(open); else if (!string.IsNullOrEmpty(start)) Return(start); quiet = false; tree.Focus();
+            Shown += delegate { quiet = open == null; if (open != null) Go(open); else if (!string.IsNullOrEmpty(start)) Return(start); else if (Directory.Exists(tree.Samples)) Go(tree.Samples); quiet = false; tree.Focus();
                 ShowUpdate();
                 if (checkDaily && Math.Abs((DateTime.UtcNow - lastCheck).TotalHours) >= 24) CheckForUpdates();
             };

@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- A few demo loops to play with, in SampCheckSamples at the top of the folder list.
 - "Dynamic sample rate", under Options. Turn it on if high notes crackle, mostly with 96 or 192 kHz files. It takes some extra memory.
 
 ### Changed

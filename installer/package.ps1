@@ -35,6 +35,7 @@ $work = Join-Path $dist 'zip'
 New-Item -ItemType Directory -Force $work | Out-Null
 Copy-Item "$root\SampCheck.exe" $work
 Copy-Item "$root\LICENSE" "$work\LICENSE.txt"
+if (Test-Path "$root\SampCheckSamples\*") { Copy-Item -Recurse "$root\SampCheckSamples" $work }
 Compress-Archive -Path "$work\*" -DestinationPath "$dist\SampCheck-$full-standalone.zip" -Force
 Remove-Item -Recurse -Force $work
 

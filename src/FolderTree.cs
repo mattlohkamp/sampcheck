@@ -29,6 +29,7 @@ namespace SampCheck
             public bool Missing;        // it was gone at the last look
             public bool File;
             public bool Hidden;         // a hidden or system folder
+            public bool Pinned;         // the samples that come with the app, above the drives
             public bool Loose;          // left out of the list but opened by its path, so it is not in order
             public Entry(string text, string path) : base(text) { Tag = path; }
         }
@@ -48,6 +49,30 @@ namespace SampCheck
             if (m.Msg == 0x102 || ((m.Msg == 0x100 || m.Msg == 0x101) && Keys != null && Keys.PreFilterMessage(ref m))) return;
             if (PanMessage(ref m)) return;
             base.WndProc(ref m);
+        }
+
+        string samples;
+
+        /// <summary>A folder that is always at the top of the list, above the drives, for as long as it exists.</summary>
+        public string Samples
+        {
+            get { return samples; }
+            set { samples = value; ShowSamples(value != null && Directory.Exists(value)); }
+        }
+
+        void ShowSamples(bool there)
+        {
+            var top = Nodes.Count > 0 ? (Entry)Nodes[0] : null;
+            bool shown = top != null && top.Pinned;
+            if (shown == there) return;
+            bool was = quiet;
+            quiet = true;
+            try
+            {
+                if (there) { Entry n = FolderNode(Path.GetFileName(samples), samples); n.Pinned = true; Nodes.Insert(0, n); }
+                else { StopScans(top); top.Remove(); }
+            }
+            finally { quiet = was; }
         }
 
         // Scrolling with the middle button, as browsers do it: the further the mouse is from where it was pressed, the faster.
@@ -434,6 +459,7 @@ namespace SampCheck
                 foreach (Listing l in open) l.Items = Read(l.Path, out l.Problem);
                 string[] drives = null;
                 try { drives = Drives(); } catch (Exception) { }
+                bool there = samples != null && Directory.Exists(samples);
                 string stamp = file == null ? null : Stamp(file);
                 int took = Environment.TickCount - start;
                 try
@@ -443,6 +469,7 @@ namespace SampCheck
                         looking = false;
                         look.Interval = Math.Max(500, Math.Min(30000, took * 10));      // go easy on slow drives
                         if (Renaming || menuOpen) return;
+                        if (at == version) ShowSamples(there);
                         if (drives != null && at == version) MergeDrives(drives);
                         foreach (Listing l in open) if (at == version && l.Folder.TreeView == this && l.Folder.IsExpanded) Merge(l);
                         if (file != null && file == watched) CheckWatched(stamp);
@@ -457,7 +484,7 @@ namespace SampCheck
             var added = new List<string>(now);
             var gone = new List<TreeNode>();
             foreach (Entry n in Nodes)
-                if (added.RemoveAll(d => string.Equals(d, PathOf(n), StringComparison.OrdinalIgnoreCase)) == 0 && !n.Loose) gone.Add(n);
+                if (added.RemoveAll(d => string.Equals(d, PathOf(n), StringComparison.OrdinalIgnoreCase)) == 0 && !n.Loose && !n.Pinned) gone.Add(n);
             if (added.Count == 0 && gone.Count == 0) return;
             bool was = quiet;
             quiet = true;
@@ -467,7 +494,7 @@ namespace SampCheck
                 foreach (string d in added)
                 {
                     int at = 0;
-                    while (at < Nodes.Count && !((Entry)Nodes[at]).Loose && string.Compare(Nodes[at].Text, d, StringComparison.OrdinalIgnoreCase) < 0) at++;
+                    while (at < Nodes.Count && (((Entry)Nodes[at]).Pinned || (!((Entry)Nodes[at]).Loose && string.Compare(Nodes[at].Text, d, StringComparison.OrdinalIgnoreCase) < 0))) at++;
                     Nodes.Insert(at, FolderNode(d, d));
                 }
                 foreach (TreeNode n in gone) { StopScans(n); n.Remove(); }
@@ -588,7 +615,7 @@ namespace SampCheck
 
         // The full path, or null for a line that only says something, such as "(no sound files)".
         static string PathOf(TreeNode n) { return n == null ? null : n.Tag as string; }
-        // Drives can be opened and pasted into, but not dragged, renamed or deleted.
+        // Drives and the samples folder can be opened and pasted into, but not dragged, renamed or deleted.
         static bool IsItem(TreeNode n) { return PathOf(n) != null && n.Parent != null; }
 
         void Try(Action action)
@@ -749,6 +776,7 @@ namespace SampCheck
                 bool file = File.Exists(path);
                 if (!file && !Directory.Exists(path)) return "Not found: " + path;
                 string root = Path.GetPathRoot(path);
+                if (samples != null && (path.TrimEnd('\\') + "\\").StartsWith(samples + "\\", StringComparison.OrdinalIgnoreCase) && Find(Nodes, samples) != null) root = samples;
                 TreeNode node = Find(Nodes, root);
                 if (node == null) { Entry added = AddFolder(Nodes, root, root); added.Loose = root.StartsWith("\\\\"); node = added; }      // a network share is not a drive
                 BeginUpdate();

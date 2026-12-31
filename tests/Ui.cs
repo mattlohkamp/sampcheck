@@ -88,6 +88,12 @@ class U { static int f=0; static void Ok(bool c,string s){Console.WriteLine((c?"
   Func<string> tops=()=>{var s1=""; foreach(TreeNode n in t.Nodes) s1+=n.Text[0]; return s1;}; string real=tops(); var hidden=t.Drives; string home=Path.GetPathRoot(dir); was=picks;
   t.Drives=()=>new[]{"A:\\",home,"Z:\\"}; string all="A"+(home[0]=='A'?"":home.Substring(0,1))+(home[0]=='Z'?"":"Z"); Ok(Until(()=>tops()==all),"drives appear in order, and those that are gone disappear");
   t.Go(dir); t.Drives=()=>new[]{"Z:\\"}; Ok(Until(()=>tops()=="Z")&&picks==was,"even the one in use, which plays nothing"); t.Drives=hidden; Ok(Until(()=>tops()==real),"and they come back");
+  // the samples that come with the app
+  string demo=Path.Combine(dir,"Demo"); Directory.CreateDirectory(demo); File.WriteAllText(Path.Combine(demo,"d.wav"),"d"); t.Samples=demo; Ok(t.Nodes[0].Text=="Demo"&&tops()=="D"+real,"the samples folder is above the drives");
+  was=picks; Ok(t.Go(Path.Combine(demo,"d.wav"))==null&&picks==was+1&&t.SelectedNode.Parent==t.Nodes[0],"a file in it opens there, not under its drive"); t.Go(Path.Combine(demo,"d.wav")); Ok(picks==was+2,"and opens again when asked for again");
+  Ok(t.Go(Path.Combine(dir,"drums"))==null&&t.SelectedNode.Parent!=t.Nodes[0]&&t.SelectedNode.Text=="drums","other folders are still under their drive");
+  t.Drives=()=>new[]{"Z:\\"}; Ok(Until(()=>tops()=="DZ"),"it stays when drives go"); t.Drives=hidden; Ok(Until(()=>tops()=="D"+real),"and stays first when they come back");
+  Directory.Move(demo,demo+"2"); Ok(Until(()=>tops()==real),"it goes if the folder does"); Directory.Move(demo+"2",demo); Ok(Until(()=>tops()=="D"+real),"and comes back with it"); t.Samples=null; Ok(tops()==real,"without one there are only drives");
   Ok(FolderTree.Nearest((string)file.Tag)==(string)file.Tag&&FolderTree.Nearest(dir)==dir,"a path that is there is its own nearest");
   Ok(FolderTree.Nearest(Path.Combine(dir,"gone.wav"))==dir&&FolderTree.Nearest(Path.Combine(dir,"no\\such\\folder\\x.wav"))==dir,"a missing one gives the nearest folder above it");
   string free=null; foreach(char l in "QRTUVWXYZ") if(!Directory.Exists(l+":\\")){free=l+":\\a\\b.wav";break;} Ok((free==null||FolderTree.Nearest(free)==null)&&FolderTree.Nearest("kick")==null&&FolderTree.Nearest("C:\\a<|>b")==null,"a missing drive or a bad path gives nothing");

@@ -39,6 +39,7 @@ Name: explorermenu; Description: "Add ""SampCheck Here"" to the right-click menu
 [Files]
 Source: "..\SampCheck.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\SampCheckSamples\*"; DestDir: "{app}\SampCheckSamples"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\SampCheck"; Filename: "{app}\SampCheck.exe"
