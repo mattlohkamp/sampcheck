@@ -4,20 +4,22 @@
 
 See the README for what works today.
 
+## Next
+
+- A few tiny loops as demo sounds, in a SampCheckSamples folder that is always at the top of the folder list.
+- Click the name of the open file for a list of recently played ones.
+
 ## Later
 
-- A few simple waveforms as demo sounds.
 - A lowpass filter with its own envelope, so a loop can mellow as it fades.
-- A small set of effects: tremolo, vibrato, panbrello and portamento, with per-effect envelopes.
-- Save an envelope per sound, in a small text file beside the sample. SFZ is a candidate, since other samplers read it.
-- Edit and save loop points and root note.
 - Custom key maps for playing notes from the computer keyboard.
 - Test on high-DPI screens.
 - A built-in FLAC reader, so that FLAC plays on N editions of Windows without the Media Feature Pack.
 
 ## Not planned
 
-- Sequencing, plugin versions, or becoming a full sampler.
+- Changing sounds or saving anything beside them, such as loop points, root notes or an envelope per sound. SampCheck is for listening.
+- Sequencing, effects, plugin versions, or becoming a full sampler.
 - Holding a note across a change of file.
 
 ## Decided
