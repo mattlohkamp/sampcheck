@@ -43,8 +43,10 @@ namespace SampCheck
         readonly HScrollBar waveBar = new HScrollBar { Anchor = AnchorStyles.Left | AnchorStyles.Right, TabStop = false, Visible = false };
         readonly Button zoomButton, loopButton, resetButton;
         bool loopOpen;                      // the loop settings show. While they don't, the loop is the file's own.
-        Panel line, listBox;
-        TableLayoutPanel pane;
+        Panel listBox;
+        TableLayoutPanel pane, midiRow, device;
+        FlowLayoutPanel channel, notes;     // in the MIDI row: the channel and velocity, and what is for every note
+        bool below;                         // the notes don't fit beside the MIDI settings
         SplitContainer split;               // the folder list, and everything else
         bool maximized;                     // or was before it was minimized
         readonly EnvelopeView envView;
@@ -293,45 +295,41 @@ namespace SampCheck
             // The title covers no more of the waveform than it needs, and stops short of the list.
             EventHandler fit = delegate { title.Size = new Size(Math.Max(0, Math.Min(TextRenderer.MeasureText(title.Text, title.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 8 + Arrow, waveView.Width - join.Width - 12)), title.Text == "" ? 0 : join.Height); };
             title.TextChanged += fit; title.FontChanged += fit; waveView.SizeChanged += fit; join.SizeChanged += fit;
-            // What is right of the line works for the computer keyboard too. The device list gives way when the window is narrow.
-            line = new Panel { Width = 1, Height = 22, Anchor = AnchorStyles.Left, Margin = new Padding(3, 0, 11, 0) };      // looks as far from what is on either side
-            var device = Table(3, 1);
+            // The device list gives way when the window is narrow.
+            device = Table(3, 1);
             device.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             device.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 165));       // see FitDevices
             device.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             deviceBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            FlowLayoutPanel channel = Row_(Icon_("\uE72C", "Look for MIDI devices again", delegate { RefreshDevices(); }), channelLabel, channelBox, velocityCheck);
+            channel = Row_(Icon_("\uE72C", "Look for MIDI devices again", delegate { RefreshDevices(); }), channelLabel, channelBox, velocityCheck);
             channel.Anchor = AnchorStyles.Left;
-            device.SizeChanged += delegate { FitDevices(); };
             device.Controls.Add(midiCheck, 0, 0);
             device.Controls.Add(deviceBox, 1, 0);
             device.Controls.Add(channel, 2, 0);
-            FlowLayoutPanel notes = Row_(line, modeBox, glideLabel, glideBox, Text_("Transpose"), transposeBox, Text_("Octave"), octaveBox);
-            var midiRow = Table(2, 2);
+            modeBox.Margin = new Padding(10, 3, 3, 3);
+            notes = Row_(modeBox, glideLabel, glideBox, Text_("Transpose"), transposeBox, Text_("Octave"), octaveBox);
+            midiRow = Table(2, 2);
             midiRow.Margin = new Padding(0, 8, 0, 0);
+            midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 400));      // see FitDevices
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            notes.Anchor = AnchorStyles.Left;
             midiRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             midiRow.RowStyles.Add(new RowStyle(SizeType.Percent, 0));
             midiRow.Controls.Add(device, 0, 0);
             midiRow.Controls.Add(notes, 1, 0);
             // Where they don't fit beside the MIDI settings, the ones for every note go below them.
-            bool below = false;
-            Padding gap = line.Margin;
             EventHandler place = delegate
             {
                 if (midiRow.Width == 0) return;
-                bool now = midiRow.Width < midiCheck.PreferredSize.Width + channel.PreferredSize.Width + notes.PreferredSize.Width + (below ? 1 + gap.Horizontal : 0) + 120 * Unit;
-                if (now == below) return;
+                bool now = midiRow.Width < midiCheck.PreferredSize.Width + channel.PreferredSize.Width + notes.PreferredSize.Width + 120 * Unit;
+                if (now == below) { FitDevices(); return; }
                 below = now;
                 midiRow.SuspendLayout();
-                if (below) gap = line.Margin;       // as Windows has scaled it
-                line.Width = below ? 0 : 1; line.Margin = below ? Padding.Empty : gap;
                 midiRow.SetCellPosition(notes, new TableLayoutPanelCellPosition(below ? 0 : 1, below ? 1 : 0));
-                notes.Anchor = below ? AnchorStyles.Left : AnchorStyles.Right;
                 midiRow.RowStyles[0].Height = below ? 50 : 100; midiRow.RowStyles[1].Height = below ? 50 : 0;
                 right.RowStyles[2].Height *= below ? 1.85f : 1 / 1.85f;
                 midiRow.ResumeLayout();
+                FitDevices();
                 if (IsHandleCreated) BeginInvoke((Action)(() => { right.PerformLayout(); midiRow.PerformLayout(); }));      // Windows may be in the middle of placing them
             };
             midiRow.SizeChanged += place; notes.SizeChanged += place;
@@ -409,7 +407,7 @@ namespace SampCheck
         /// <summary>The colours that the controls don't get by themselves.</summary>
         public void ApplyTheme()
         {
-            status.ForeColor = played.ForeColor = playback.ForeColor = line.BackColor = Theme.Dim;
+            status.ForeColor = played.ForeColor = playback.ForeColor = Theme.Dim;
             listBox.BackColor = pane.BackColor = info.BackColor = Theme.Panel;
             updateLink.LinkColor = Theme.Env; updateLink.ActiveLinkColor = Theme.Strong;
             pathClear.ForeColor = Theme.Dim;
@@ -1157,10 +1155,12 @@ namespace SampCheck
         {
             int text = 0;
             foreach (object d in deviceBox.Items) text = Math.Max(text, TextRenderer.MeasureText(d.ToString(), deviceBox.Font, Size.Empty, TextFormatFlags.NoPrefix).Width);
-            var row = (TableLayoutPanel)deviceBox.Parent;
-            int want = text + (int)(28 * Unit), room = row.Width - row.GetControlFromPosition(0, 0).PreferredSize.Width - row.GetControlFromPosition(2, 0).PreferredSize.Width - midiCheck.Margin.Horizontal;
+            int want = text + (int)(28 * Unit), sides = midiCheck.PreferredSize.Width + midiCheck.Margin.Horizontal + channel.PreferredSize.Width + channel.Margin.Horizontal;
             deviceBox.DropDownWidth = Math.Max(want, 1);
-            row.ColumnStyles[1].Width = Math.Max(60 * Unit, Math.Min(room, Math.Max(120 * Unit, Math.Min(340 * Unit, want)) + deviceBox.Margin.Horizontal));
+            float box = Math.Max(120 * Unit, Math.Min(340 * Unit, want)) + deviceBox.Margin.Horizontal, room = midiRow.Width - sides - device.Margin.Horizontal - (below ? 0 : notes.PreferredSize.Width + notes.Margin.Horizontal);
+            box = Math.Max(60 * Unit, Math.Min(room, box));
+            device.ColumnStyles[1].Width = box;
+            midiRow.ColumnStyles[0].Width = below ? midiRow.Width : sides + box + device.Margin.Horizontal;
         }
 
         void BetterNames(bool on)

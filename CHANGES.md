@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Close the open sound with "<no sample>", at the bottom of the list under its name.
 - The path box has an x to clear it, and turns red for a moment when a path can't be opened.
 - Tab to a number to select it, so you can type one value after another.
+- Poly/mono, transpose and octave sit right next to the MIDI settings.
 - The list of interpolation goes from the softest to the crunchiest.
 - On N editions of Windows, the message about the missing Media Feature Pack says where to get it.
 
