@@ -150,6 +150,24 @@ class T {
     Ok(!Place.Read("-900,50,1000,640",new[]{two[0]},out at)||at.X>=-850,"but not to a screen that is gone");Ok(!Place.Read("-2000,50,700,640",new[]{two[0]},out at)&&!Place.Read("100,-200,1000,640",two,out at)&&!Place.Read("1900,50,1000,640",two,out at),"or where its title bar can't be reached");
     Ok(Place.Read("0,0,5000,3000",two,out at)&&at==box(0,0,1920,1040),"it is never bigger than its screen");bool any=false;foreach(string bad in new[]{null,"","1,2,3","a,b,c,d","1,2,-5,6","1,2,3,4,5","99999999999,0,9,9"})any|=Place.Read(bad,two,out at);Ok(!any,"and nonsense is ignored");
     }
+    if(part=="mono"){
+    Func<float,Engine> solo=gl=>{var e=new Engine{Mono=true,Glide=gl,Volume=.5f};e.Env.A=0;e.Env.D=0;e.Env.S=1;e.Env.R=.01;e.Wave=Wave.Load(Path.Combine(d,"sine-128.wav"));return e;};
+    Func<float[],int,double,bool> at=(q,from,note)=>{double f=261.625*Math.Pow(2,(note-60)/12);return Amp(q,from,4800,f,R)>.45;};
+    en=solo(0);en.NoteOn(60,1);Run(en,R/10,R);en.NoteOn(67,1);y=Run(en,R/2,R);Ok(en.VoiceCount==1&&at(y,9600,67)&&Amp(y,9600,9600,261.625,R)<.01,"mono plays only the latest note");
+    Ok(en.IsDown(60)&&en.IsDown(67),"both keys still show as down");en.NoteOff(67);y=Run(en,R/2,R);Ok(en.VoiceCount==1&&at(y,9600,60),"letting go goes back to the key still held");en.NoteOff(60);Run(en,R/2,R);Ok(en.VoiceCount==0,"and then ends");
+    en.NoteOn(60,1);Run(en,R/10,R);en.NoteOn(67,1);en.NoteOff(60);y=Run(en,R/2,R);Ok(at(y,9600,67),"letting go of the older key changes nothing");en.AllOff();Run(en,R/10,R);Ok(en.VoiceCount==0,"stop still stops it");
+    en=solo(1);en.NoteOn(60,1);Run(en,R/10,R);en.NoteOn(72,1);y=Run(en,2*R,R);Ok(en.VoiceCount==1&&at(y,R+4800,72),"a glide gets there");
+    // zero crossings: a slide of an octave takes sqrt 2 times the first pitch halfway
+    Func<float[],int,int,double> hz=(q,from,n)=>{int c=0;for(int i=from;i<from+n;i++)if(q[i]<=0&&q[i+1]>0)c++;return c*(double)R/n;};Console.WriteLine("  glide at .1, .5 and .9 s: {0} {1} {2} Hz",hz(y,2400,4800),hz(y,R/2-2400,4800),hz(y,R*9/10-2400,4800));
+    Ok(Math.Abs(hz(y,R/2-2400,4800)-370)<12&&Math.Abs(hz(y,2400,4800)-280)<12&&Math.Abs(hz(y,R*9/10-2400,4800)-488)<12,"evenly in pitch");
+    double jump=0;for(int i=1;i<y.Length;i++)jump=Math.Max(jump,Math.Abs(y[i]-y[i-1]));Ok(jump<.04,"without a click");
+    en.NoteOff(72);y=Run(en,2*R,R);Ok(at(y,R+4800,60),"and slides back");en.NoteOff(60);Run(en,R/2,R);en.NoteOn(72,1);y=Run(en,R/2,R);Ok(at(y,2400,72),"a note with none before it starts at its own pitch");en.AllOff();Run(en,R/10,R);
+    en=solo(.05f);en.Pedal(true);en.NoteOn(60,1);en.NoteOff(60);Run(en,R/10,R);en.NoteOn(64,1);en.NoteOn(67,1);en.NoteOff(67);y=Run(en,R/2,R);Ok(en.VoiceCount==1&&at(y,9600,67),"the pedal holds the latest note");en.Pedal(false);y=Run(en,R/2,R);Ok(en.VoiceCount==1&&at(y,9600,64),"then the key still held takes over");en.NoteOff(64);Run(en,R/2,R);Ok(en.VoiceCount==0,"and nothing hangs");
+    en=solo(0);en.Mono=false;en.NoteOn(60,1);en.NoteOn(64,1);Run(en,R/10,R);en.Mono=true;en.NoteOff(60);en.NoteOff(64);Run(en,R/2,R);Ok(en.VoiceCount==0,"turning it on while notes are held leaves none hanging");
+    en=solo(.05f);en.Light=true;en.NoteOn(108,1);Run(en,R/10,R);en.NoteOn(36,1);y=Run(en,R,R);Ok(at(y,R/2,36),"glides work with the dynamic sample rate");
+    en=solo(0);en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/4,R);double far=en.Heads()[0].Pos;en.NoteOn(62,1);Run(en,480,R);var hd=en.Heads();Ok(hd[hd.Count-1].Pos<far/2,"with no glide each note starts the sound again");
+    en=solo(.05f);en.Wave=Wave.Load(Path.Combine(d,"attack-loop.wav"));en.NoteOn(60,1);Run(en,R/50,R);far=en.Heads()[0].Pos;en.NoteOn(62,1);Run(en,480,R);hd=en.Heads();Ok(hd.Count==1&&hd[0].Pos>far,"with one it goes on");
+    }
     if(part=="recent"){
     var rc=new Recent();for(int i=0;i<25;i++)rc.Add(@"C:\s\"+i+".wav");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"C:\s\24.wav","the newest come first, and the oldest drop off");
     rc.Add(@"c:\S\20.WAV");Ok(rc.Paths.Length==Recent.Most&&rc.Paths[0]==@"c:\S\20.WAV"&&Array.FindAll(rc.Paths,q=>q.EndsWith("20.wav",StringComparison.OrdinalIgnoreCase)).Length==1,"one opened again moves up, and is there once");

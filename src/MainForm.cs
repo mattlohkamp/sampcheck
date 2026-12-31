@@ -74,7 +74,9 @@ namespace SampCheck
         readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), outputBox = Combo(330);
         readonly CheckBox velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
         readonly Label channelLabel = Text_("Channel");
-        readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55), octaveBox = Number(-9, 9, 0, 45);
+        readonly NumericUpDown transposeBox = Number(-48, 48, 0, 55), octaveBox = Number(-9, 9, 0, 45), glideBox = Number(0, 5000, 0, 52);
+        readonly ComboBox modeBox = Combo(60, "Poly", "Mono");
+        readonly Label glideLabel = Text_("Glide (ms)");
         static readonly string[] Ways = { "As saved", "Forward", "Ping-pong", "Backward" };      // as in LoopWay
         LoopWay sectionWay, wholeWay;       // the whole file has no saved way, so each keeps its own
         double volume;                      // 0 to 1, as its box shows it
@@ -251,6 +253,7 @@ namespace SampCheck
             right.Controls.Add(pane, 0, 1);
             Name_(loopBox, "What repeats while a note is held: nothing, the loop saved in the file, or the whole file"); Name_(wayBox, "Which way the loop goes");
             Name_(joinBox, "How the samples are joined");
+            Name_(modeBox, "Poly plays every note you hold. Mono plays one at a time."); Name_(glideBox, "How long a note takes to slide to the next while you hold both. 0 starts each one afresh.");
             FlowLayoutPanel join = Row_(joinBox);
             waveView.Inset(title, false, true);
             waveView.Inset(join);
@@ -260,16 +263,45 @@ namespace SampCheck
             EventHandler fit = delegate { title.Size = new Size(Math.Max(0, Math.Min(TextRenderer.MeasureText(title.Text, title.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 8 + Arrow, waveView.Width - join.Width - 12)), title.Text == "" ? 0 : join.Height); };
             title.TextChanged += fit; title.FontChanged += fit; waveView.SizeChanged += fit; join.SizeChanged += fit;
             // What is right of the line works for the computer keyboard too. The device list gives way when the window is narrow.
-            line = new Panel { Width = 1, Height = 22, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 0, 0) };
-            var midiRow = Table(3, 1);
+            line = new Panel { Width = 1, Height = 22, Anchor = AnchorStyles.Left, Margin = new Padding(3, 0, 11, 0) };      // looks as far from what is on either side
+            var device = Table(3, 1);
+            device.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            device.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            device.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            deviceBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            FlowLayoutPanel channel = Row_(Icon_("\uE72C", "Look for MIDI devices again", delegate { RefreshDevices(); }), channelLabel, channelBox, velocityCheck);
+            device.Controls.Add(midiCheck, 0, 0);
+            device.Controls.Add(deviceBox, 1, 0);
+            device.Controls.Add(channel, 2, 0);
+            FlowLayoutPanel notes = Row_(line, modeBox, glideLabel, glideBox, Text_("Transpose"), transposeBox, Text_("Octave"), octaveBox);
+            var midiRow = Table(2, 2);
             midiRow.Margin = new Padding(0, 8, 0, 0);
-            midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             midiRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            deviceBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            midiRow.Controls.Add(midiCheck, 0, 0);
-            midiRow.Controls.Add(deviceBox, 1, 0);
-            midiRow.Controls.Add(Row_(Push("Refresh", delegate { RefreshDevices(); }), channelLabel, channelBox, velocityCheck, line, Text_("Transpose"), transposeBox, Text_("Octave"), octaveBox), 2, 0);
+            midiRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            midiRow.RowStyles.Add(new RowStyle(SizeType.Percent, 0));
+            midiRow.Controls.Add(device, 0, 0);
+            midiRow.Controls.Add(notes, 1, 0);
+            // Where they don't fit beside the MIDI settings, the ones for every note go below them.
+            bool below = false;
+            Padding gap = line.Margin;
+            EventHandler place = delegate
+            {
+                if (midiRow.Width == 0) return;
+                bool now = midiRow.Width < midiCheck.PreferredSize.Width + channel.PreferredSize.Width + notes.PreferredSize.Width + (below ? 1 + gap.Horizontal : 0) + 120 * Unit;
+                if (now == below) return;
+                below = now;
+                midiRow.SuspendLayout();
+                if (below) gap = line.Margin;       // as Windows has scaled it
+                line.Width = below ? 0 : 1; line.Margin = below ? Padding.Empty : gap;
+                midiRow.SetCellPosition(notes, new TableLayoutPanelCellPosition(below ? 0 : 1, below ? 1 : 0));
+                notes.Anchor = below ? AnchorStyles.Left : AnchorStyles.Right;
+                midiRow.RowStyles[0].Height = below ? 50 : 100; midiRow.RowStyles[1].Height = below ? 50 : 0;
+                right.RowStyles[2].Height *= below ? 1.85f : 1 / 1.85f;
+                midiRow.ResumeLayout();
+                if (IsHandleCreated) BeginInvoke((Action)(() => { right.PerformLayout(); midiRow.PerformLayout(); }));      // Windows may be in the middle of placing them
+            };
+            midiRow.SizeChanged += place; notes.SizeChanged += place;
             right.Controls.Add(midiRow, 0, 2);
             right.Controls.Add(piano, 0, 3);
 
@@ -397,9 +429,10 @@ namespace SampCheck
             };
             // Back to the list, so that the arrow keys go on browsing.
             previewCheck.Click += delegate { tree.Focus(); };
-            foreach (ComboBox c in new[] { joinBox, loopBox, wayBox, outputBox }) c.DropDownClosed += delegate { tree.Focus(); };
+            foreach (ComboBox c in new[] { joinBox, loopBox, wayBox, modeBox, outputBox }) c.DropDownClosed += delegate { tree.Focus(); };
             velocityCheck.CheckedChanged += apply;
-            octaveBox.ValueChanged += apply; transposeBox.ValueChanged += apply;
+            octaveBox.ValueChanged += apply; transposeBox.ValueChanged += apply; glideBox.ValueChanged += apply;
+            modeBox.SelectedIndexChanged += delegate { ShowGlide(); Apply(); };
             outputBox.SelectedIndexChanged += delegate
             {
                 var o = outputBox.SelectedItem as Output;
@@ -795,6 +828,7 @@ namespace SampCheck
             if (channel != midi.Channel || shift != was) { ReleaseKeys(); engine.AllOff(); }     // or their note-offs would be missed
             midi.Channel = channel; midi.Transpose = shift;
             midi.Velocity = velocityCheck.Checked;
+            engine.Mono = modeBox.SelectedIndex == 1; engine.Glide = (float)glideBox.Value / 1000;
             ShowWave();
             ShowEnvelope();
         }
@@ -820,6 +854,14 @@ namespace SampCheck
             loopBox.SelectedIndex = (int)LoopMode.Section;
             ShowWays();
             Apply();
+        }
+
+        void ShowGlide()
+        {
+            glideLabel.Visible = glideBox.Visible = modeBox.SelectedIndex == 1;
+            Control.ControlCollection row = modeBox.Parent.Controls;        // Windows can swap the two the first time they show
+            row.SetChildIndex(glideLabel, row.GetChildIndex(modeBox) + 1);
+            row.SetChildIndex(glideBox, row.GetChildIndex(glideLabel) + 1);
         }
 
         void SetVolume(double v) { volume = envView.Volume = v; engine.Volume = (float)(v * v); }
@@ -1009,6 +1051,7 @@ namespace SampCheck
             transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
             volume = Num(s, "volume", 60, 0, 100) / 100;
             octaveBox.Value = (int)Num(s, "octave", 0, -9, 9);
+            modeBox.SelectedIndex = (int)Num(s, "mono", 0, 0, 1); glideBox.Value = (decimal)Math.Round(Num(s, "glide", 100, 0, 5000)); ShowGlide();
             loopBox.SelectedIndex = (int)Num(s, "loop", 1, 0, 2);
             sectionWay = (LoopWay)(int)Num(s, "looptype", 0, 0, 3);
             wholeWay = (LoopWay)(int)Num(s, "looptypeall", 1, 1, 3);
@@ -1056,7 +1099,7 @@ namespace SampCheck
             put("attacktension", e.Attack.Tension); put("decaytension", e.Decay.Tension); put("releasetension", e.Release.Tension);
             put("loop", loopBox.SelectedIndex); put("looptype", (int)sectionWay); put("looptypeall", (int)wholeWay);
             put("join", (int)engine.Join); put("heavykinds", heavyKinds ? 1 : 0); put("view", waveView.FitLoop ? 1 : 0); put("volume", Math.Round(volume * 100)); put("octave", octaveBox.Value);
-            put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("mono", modeBox.SelectedIndex); put("glide", glideBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("output", outputId); put("outputname", outputName);
             put("editing", tree.Editable ? 1 : 0);
             put("hidden", tree.ShowHidden ? 1 : 0);

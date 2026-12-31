@@ -559,9 +559,10 @@ namespace SampCheck
         void Play(int n)
         {
             if (n == mouse) return;
-            if (mouse >= 0) engine.NoteOff(mouse);
+            int was = mouse;
             mouse = n;
-            if (n >= 0) engine.NoteOn(n, 1);
+            if (n >= 0) engine.NoteOn(n, 1);        // before the other ends, so that it can slide
+            if (was >= 0) engine.NoteOff(was);
         }
 
         protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Play(At(e.Location)); base.OnMouseDown(e); }

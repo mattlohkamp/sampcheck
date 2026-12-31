@@ -250,6 +250,7 @@ namespace SampCheck
             public int Note, Stage;             // stages: 0 attack, 1 decay, 2 sustain, 3 release
             public double Pos, Ratio, Gain, Phase, Level, From, ReleaseTime;
             public double Low, LowRight;        // what the Amiga's filter has let through so far
+            public double Target, Bend, Sliding;       // the ratio it slides to, how fast its logarithm changes, and the seconds left
             public double Hold = -1;           // seconds until a preview lets go, or negative for a played note
         }
 
@@ -257,6 +258,8 @@ namespace SampCheck
         readonly object gate = new object();
         readonly List<Voice> voices = new List<Voice>();
         readonly bool[] down = new bool[128];
+        readonly List<int> keys = new List<int>();          // the ones that are down, the latest last
+        readonly double[] struck = new double[128];         // and how hard
         Wave wave;
         Thin thin;              // for the wave with the loop that was last played
         bool pedal;
@@ -266,6 +269,8 @@ namespace SampCheck
         public volatile LoopMode Loop = LoopMode.Section;
         public volatile LoopWay Way = LoopWay.Saved;
         public volatile float Volume = 0.4f;
+        public volatile bool Mono;          // one note at a time, the latest
+        public volatile float Glide;        // seconds that one note takes to slide to the next while Mono, or 0 to start each afresh
         public volatile bool Light;         // play high notes from smoothed copies, which is quicker. See Thin.
 
         public Wave Wave
@@ -298,11 +303,29 @@ namespace SampCheck
             lock (gate)
             {
                 down[note] = true;
+                keys.Remove(note); keys.Add(note); struck[note] = velocity;
                 if (wave == null) return;
+                if (Mono) { MoveTo(note); return; }
                 foreach (Voice v in voices) if (v.Note == note || v.Hold >= 0) Release(v, 0.005);
                 Start(note, velocity);
             }
         }
+
+        // The played note that is held, or the latest of them.
+        Voice Current() { return voices.FindLast(v => v.Hold < 0 && v.Stage < 3); }
+
+        // Slides the note that is held to this one, or starts it if there is none to slide from.
+        void MoveTo(int note)
+        {
+            Voice on = Current();
+            bool slides = on != null && Glide > 0 && on.Note != note && on.Pos < on.End;
+            foreach (Voice v in voices) if (v != on || !slides) Release(v, 0.005);
+            if (!slides) { Start(note, struck[note]); return; }
+            on.Note = note; on.Pedal = false;
+            on.Target = Ratio(note); on.Sliding = Glide; on.Bend = Math.Log(on.Target / on.Ratio) / on.Sliding;
+        }
+
+        double Ratio(int note) { return wave.Rate * Math.Pow(2, (note - wave.Root) / 12); }
 
         Voice Start(int note, double velocity)
         {
@@ -320,7 +343,7 @@ namespace SampCheck
                 Wave = wave, Thin = stop == long.MaxValue ? thin : null, Wrap = wrap, Length = length, Turn = turn, Stop = stop,
                 End = length == 0 ? wave.Data.Length : stop == long.MaxValue ? double.PositiveInfinity : (double)stop + wave.Data.Length - turn,
                 Note = note, Gain = velocity * velocity,
-                Ratio = wave.Rate * Math.Pow(2, (note - wave.Root) / 12)
+                Ratio = Ratio(note)
             };
             voices.Add(v);
             return v;
@@ -344,8 +367,12 @@ namespace SampCheck
             lock (gate)
             {
                 down[note] = false;
+                keys.Remove(note);
+                Voice on = Mono && !pedal && keys.Count > 0 ? Current() : null;
+                bool back = on != null && on.Note == note;       // to a key that is still down
                 foreach (Voice v in voices)
-                    if (v.Note == note && v.Hold < 0 && v.Stage < 3) { if (pedal) v.Pedal = true; else Release(v, -1); }
+                    if (v.Note == note && v.Hold < 0 && v.Stage < 3 && !(back && v == on)) { if (pedal) v.Pedal = true; else Release(v, -1); }
+                if (back) MoveTo(keys[keys.Count - 1]);
             }
         }
 
@@ -354,7 +381,11 @@ namespace SampCheck
             lock (gate)
             {
                 pedal = on;
-                if (!on) foreach (Voice v in voices) if (v.Pedal && v.Stage < 3) Release(v, -1);
+                if (on) return;
+                Voice last = Mono && keys.Count > 0 ? Current() : null;
+                bool back = last != null && last.Pedal;
+                foreach (Voice v in voices) if (v.Pedal && v.Stage < 3 && !(back && v == last)) Release(v, -1);
+                if (back) MoveTo(keys[keys.Count - 1]);
             }
         }
 
@@ -364,6 +395,7 @@ namespace SampCheck
             {
                 pedal = false;
                 Array.Clear(down, 0, down.Length);
+                keys.Clear();
                 foreach (Voice v in voices) Release(v, 0.01);
             }
         }
@@ -389,7 +421,8 @@ namespace SampCheck
                     Voice v = voices[n];
                     double step = v.Ratio / rate;
                     bool alive = true;
-                    int level = Light && join == Join.Smooth && v.Thin != null ? Thin.LevelFor(step) : 0;
+                    int level = Light && join == Join.Smooth && v.Thin != null ? Thin.LevelFor(v.Sliding > 0 ? Math.Min(step, v.Target / rate) : step) : 0;
+                    double bend = v.Sliding > 0 ? Math.Exp(v.Bend / rate) : 1;
                     if (level > 0) level = v.Thin.Want(level);
                     for (int i = 0; i < frames; i++)
                     {
@@ -400,6 +433,7 @@ namespace SampCheck
                         output[i * 2] += (float)(left * gain);
                         output[i * 2 + 1] += (float)((v.Wave.Right == null ? left : right) * gain);
                         v.Pos += step;
+                        if (v.Sliding > 0) { v.Ratio = (v.Sliding -= 1.0 / rate) > 0 ? v.Ratio * bend : v.Target; step = v.Ratio / rate; }
                     }
                     if (!alive) voices.RemoveAt(n);
                 }
