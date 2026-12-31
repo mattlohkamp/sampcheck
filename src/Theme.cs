@@ -198,6 +198,10 @@ namespace SampCheck
     /// <summary>Windows' own button, except that its text can be any colour. The dark one would be light otherwise.</summary>
     public class ThemedButton : Button
     {
+        bool faded;
+        /// <summary>Looks disabled, but still says why when pointed at.</summary>
+        public bool Faded { get { return faded; } set { if (faded != value) { faded = value; Invalidate(); } } }
+
         bool over;
         protected override void OnMouseEnter(EventArgs e) { over = true; base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { over = false; base.OnMouseLeave(e); }
@@ -207,8 +211,8 @@ namespace SampCheck
             Graphics g = e.Graphics;
             using (var back = new SolidBrush(Parent == null ? Theme.Back : Parent.BackColor)) g.FillRectangle(back, ClientRectangle);
             bool pressed = over && Capture && (MouseButtons & MouseButtons.Left) != 0;
-            if (!Theme.Draw(g, this, "Button", 1, !Enabled ? 4 : pressed ? 3 : over ? 2 : IsDefault ? 5 : 1, ClientRectangle))
-                ControlPaint.DrawButton(g, ClientRectangle, !Enabled ? ButtonState.Inactive : pressed ? ButtonState.Pushed : ButtonState.Normal);
+            if (!Theme.Draw(g, this, "Button", 1, !Enabled || faded ? 4 : pressed ? 3 : over ? 2 : IsDefault ? 5 : 1, ClientRectangle))
+                ControlPaint.DrawButton(g, ClientRectangle, !Enabled || faded ? ButtonState.Inactive : pressed ? ButtonState.Pushed : ButtonState.Normal);
             Rectangle area = ClientRectangle;
             if (Image != null)      // left of the text, and centred together with it
             {
@@ -217,7 +221,7 @@ namespace SampCheck
                 g.DrawImage(Image, x, (Height - Image.Height) / 2, Image.Width, Image.Height);
                 area = new Rectangle(x + Image.Width + gap, 0, wide - Image.Width - gap, Height);
             }
-            TextRenderer.DrawText(g, Text, Font, area, Enabled ? ForeColor : Theme.Off, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | (Image == null ? 0 : TextFormatFlags.NoPadding));
+            TextRenderer.DrawText(g, Text, Font, area, Enabled && !faded ? ForeColor : Theme.Off, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | (Image == null ? 0 : TextFormatFlags.NoPadding));
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -3, -3), ForeColor, Theme.Field);
         }
     }

@@ -9,7 +9,6 @@ See the README for what works today.
 - A lowpass filter with its own envelope, so a loop can mellow as it fades.
 - Custom key maps for playing notes from the computer keyboard.
 - Test on high-DPI screens.
-- Hear a sound as it would be on a NES (DPCM), next to the SNES.
 - Play on through what comes after the loop when a note is let go, for sounds with an attack, a loop and a release.
 - Read which interpolation a sound is meant for from the file itself, as a number: 0 for steps, 1 for straight, 2 for smooth, with room for more. The `smpl` chunk of a WAV has space at its end for a sampler's own data.
 - A built-in FLAC reader, so that FLAC plays on N editions of Windows without the Media Feature Pack.

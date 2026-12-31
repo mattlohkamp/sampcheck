@@ -55,6 +55,38 @@ namespace SampCheck
         }
     }
 
+    /// <summary>A pixel music note, flat for the NES and shaded for the SNES. It hops while something plays.</summary>
+    public class Hopper : Canvas
+    {
+        static readonly string[] Shape = { "...########", "...########", "...#......#", "...#......#", "...#......#", ".###...####", "####...####", "####...####", ".##.....##." };
+        bool shaded; int height;
+        public Hopper() { Dock = DockStyle.None; Anchor = AnchorStyles.Left; Margin = new Padding(3, 0, 3, 0); Size = new Size(26, 22); }
+
+        public bool Shaded { set { if (shaded != value) { shaded = value; Invalidate(); } } }
+
+        /// <summary>Time is in milliseconds.</summary>
+        public void Hop(bool playing, int time)
+        {
+            int now = playing ? new[] { 0, 1, 2, 2, 1, 0 }[(time & int.MaxValue) / 70 % 6] : 0;
+            if (now != height) { height = now; Invalidate(); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            int dot = Math.Max(1, Math.Min(Width / Shape[0].Length, Height / (Shape.Length + 2))), x = (Width - dot * Shape[0].Length) / 2, y = Height - dot * (Shape.Length + height);
+            using (var body = new SolidBrush(shaded ? Color.FromArgb(140, 118, 204) : Color.FromArgb(216, 72, 56)))
+            using (var light = new SolidBrush(Color.FromArgb(200, 186, 242)))
+            using (var dark = new SolidBrush(Color.FromArgb(88, 68, 150)))
+                for (int r = 0; r < Shape.Length; r++)
+                    for (int c = 0; c < Shape[r].Length; c++)
+                    {
+                        if (Shape[r][c] != '#') continue;
+                        bool above = r > 0 && Shape[r - 1][c] == '#', below = r + 1 < Shape.Length && Shape[r + 1][c] == '#';
+                        e.Graphics.FillRectangle(!shaded ? body : !above ? light : !below ? dark : body, x + c * dot, y + r * dot, dot, dot);
+                    }
+        }
+    }
+
     /// <summary>Draws the wave the way the chosen playback mode would join its samples.</summary>
     public class WaveView : Canvas
     {
@@ -90,6 +122,8 @@ namespace SampCheck
         public void Keep(string path, double zoom, double left) { lastPath = path; this.zoom = zoom; this.left = left; }
 
         void Moved() { Forget(); Invalidate(); if (ViewChanged != null) ViewChanged(); }
+
+        bool Works { get { return mode != LoopMode.Off && !wave.LoopFails; } }
 
         LoopMode Shown { get { return mode == LoopMode.Whole ? mode : LoopMode.Section; } }     // with looping off, a stored loop is still shown
 
@@ -314,8 +348,9 @@ namespace SampCheck
             {
                 // Its ends can be far outside the view.
                 float a = (float)Math.Max(-9, Math.Min(width + 9, (loopStart - start) / per)), b = (float)Math.Max(-9, Math.Min(width + 9, (loopStart + loopLength - start) / per));
-                using (var fill = new SolidBrush(Color.FromArgb(28, Theme.Loop))) g.FillRectangle(fill, a, 0, Math.Max(1, b - a), height);
-                using (var pen = new Pen(Theme.Loop, Px)) { g.DrawLine(pen, a, 0, a, height); g.DrawLine(pen, b - Px, 0, b - Px, height); }
+                Color ink = Works ? Theme.Loop : Theme.Dim;      // green is only for a loop that is heard
+                using (var fill = new SolidBrush(Color.FromArgb(Works ? 28 : 14, ink))) g.FillRectangle(fill, a, 0, Math.Max(1, b - a), height);
+                using (var pen = new Pen(ink, Px) { DashStyle = Works ? DashStyle.Solid : DashStyle.Dash }) { g.DrawLine(pen, a, 0, a, height); g.DrawLine(pen, b - Px, 0, b - Px, height); }
             }
             for (int c = 0; c < sides.Length; c++) DrawSide(g, sides[c], start, Math.Min(end, (int)Math.Ceiling(start + count) + 1), per, low[c], high[c], lane * (c + .5f), scale);
             if (wave.HasLoop && wave.LoopCount > 0 && mode != LoopMode.Whole)
@@ -329,14 +364,14 @@ namespace SampCheck
         void DrawCount(Graphics g, float right)
         {
             string text = "\u00D7" + wave.LoopCount.ToString("N0");
-            bool used = mode == LoopMode.Section && way == LoopWay.Saved;
+            bool used = Works && mode == LoopMode.Section && way == LoopWay.Saved;
             SizeF size = g.MeasureString(text, Font);
             float high = size.Height + 2 * Px, wide = Math.Max(high, size.Width + 6 * Px), x = Math.Max(1, right - wide - 4 * Px), y = (ClientSize.Height - high) / 2;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var shape = new GraphicsPath())
             using (var fill = new SolidBrush(used ? Theme.Loop : Theme.Panel))
-            using (var edge = new Pen(Theme.Loop, Px))
-            using (var ink = new SolidBrush(used ? Theme.Panel : Theme.Loop))
+            using (var edge = new Pen(Works ? Theme.Loop : Theme.Dim, Px))
+            using (var ink = new SolidBrush(used ? Theme.Panel : Works ? Theme.Loop : Theme.Dim))
             using (var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 shape.AddArc(x, y, high, high, 90, 180);

@@ -55,23 +55,29 @@ namespace SampCheck
         readonly Label played = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(12, 0, 0, 0) };       // the last MIDI note
         readonly Label playback = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
         readonly LinkLabel updateLink = new LinkLabel { Text = "Update available", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false, TabStop = false, Margin = new Padding(12, 0, 6, 0) };
+        enum Chip { None, Snes, Nes }       // whose own samples to turn the sound into. The numbers are saved.
         class Kind
         {
-            public readonly Join Join; public readonly bool Heavy, Snes; readonly string name;
-            public Kind(Join join, string name, bool heavy = false, bool snes = false) { Join = join; this.name = name; Heavy = heavy; Snes = snes; }
+            public readonly Join Join; public readonly bool Heavy; public readonly Chip Chip; readonly string name;
+            public Kind(Join join, string name, bool heavy = false, Chip chip = Chip.None) { Join = join; this.name = name; Heavy = heavy; Chip = chip; }
             public override string ToString() { return Heavy ? name + " (extra CPU)" : name; }
         }
         // From the softest to the crunchiest, by ear
         static readonly Kind[] Kinds =
         {
-            new Kind(Join.Smooth, "Smooth interpolation"), new Kind(Join.Gaussian, "Gaussian"), new Kind(Join.Gaussian, "Gaussian (SNES BRR)", false, true), new Kind(Join.Cubic, "Cubic interpolation"),
+            new Kind(Join.Smooth, "Smooth interpolation"), new Kind(Join.Gaussian, "Gaussian"), new Kind(Join.Gaussian, "Gaussian (SNES BRR)", false, Chip.Snes), new Kind(Join.Cubic, "Cubic interpolation"),
             new Kind(Join.Cosine, "Cosine interpolation"), new Kind(Join.Straight, "Straight interpolation"),
-            new Kind(Join.Amiga, "Amiga style", true), new Kind(Join.CleanSteps, "Clean steps", true), new Kind(Join.Steps, "Hard steps")
+            new Kind(Join.Amiga, "Amiga style", true), new Kind(Join.CleanSteps, "Clean steps", true), new Kind(Join.Steps, "Hard steps"),
+            new Kind(Join.CleanSteps, "NES DPCM", false, Chip.Nes)      // never plays above its own rate, so this takes little work
         };
+        bool mono;                          // as chosen, whatever the NES makes of it
         bool heavyKinds;                    // whether the ones that take extra processing are listed
         readonly ComboBox joinBox = Combo(155);
-        Wave picked;                        // the file as it is. The engine may have it as the SNES would.
-        bool snes;                          // whether it should
+        Wave picked;                        // the file as it is. The engine may have it as a console would.
+        Chip chip;                          // which one
+        bool nesOnce;                       // write loops out into one sample for the NES
+        readonly Label nesNote = new Label { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Left, Visible = false };       // beside the loop button
+        readonly Hopper hopper = new Hopper { Visible = false };
         readonly ComboBox loopBox = Combo(105, "Loop none", "Loop section", "Loop all"), wayBox = Combo(95);
         readonly ComboBox deviceBox = Combo(165), channelBox = Combo(60), outputBox = Combo(330);
         readonly CheckBox velocityCheck = Check("Velocity"), previewCheck = Check("Play when picked"), midiCheck = Check("MIDI in");
@@ -128,7 +134,12 @@ namespace SampCheck
             midiTurn = new MidiTurn(delegate { if (!midi.IsOpen) TakeDevice(); }, delegate { midi.Open(-1); ClearMidiError(); });
             playButton = Icon_(PlayPicture, "Play", delegate { if (sounding) StopAll(); else engine.Preview(double.MaxValue); tree.Focus(); });
             zoomButton = Icon_("\uE71E", "Zoom", delegate { ShowZoomMenu(); });       // a magnifying glass
-            loopButton = Icon_("\uE8EE", "Loop it another way", delegate { loopOpen = true; ShowWays(); tree.Focus(); });      // arrows going round
+            loopButton = Icon_("\uE8EE", "Loop it another way", delegate
+            {
+                if (chip != Chip.Nes) { loopOpen = true; ShowWays(); }
+                else if (engine.Wave != null && engine.Wave.Bank != null && engine.Wave.Bank.Loops) { nesOnce = !nesOnce; HearAs(); }
+                tree.Focus();
+            });      // arrows going round
             resetButton = Icon_("\uE711", "Back to the file's own loop", delegate { ResetLoop(); tree.Focus(); });            // a cross
             playButton.Margin = new Padding(0, 1, 0, 1); playButton.Enabled = false;
             Build();
@@ -254,12 +265,13 @@ namespace SampCheck
             right.Controls.Add(top, 0, 0);
             right.Controls.Add(pane, 0, 1);
             Name_(loopBox, "What repeats while a note is held: nothing, the loop saved in the file, or the whole file"); Name_(wayBox, "Which way the loop goes");
-            Name_(joinBox, "How the samples are joined. SNES BRR also packs the sound as a SNES would. The file stays the same.");
+            Name_(joinBox, "How the samples are joined. SNES BRR and NES DPCM also turn the sound into what the console would play. The file stays the same.");
             Name_(modeBox, "Poly plays every note you hold. Mono plays one at a time."); Name_(glideBox, "How long a note takes to slide to the next while you hold both. 0 starts each one afresh.");
-            FlowLayoutPanel join = Row_(joinBox);
+            FlowLayoutPanel join = Row_(hopper, joinBox);
             waveView.Inset(title, false, true);
             waveView.Inset(join);
-            waveView.Inset(Row_(playButton, loopButton, loopBox, wayBox, resetButton), true, true);
+            waveView.Inset(Row_(playButton, loopButton, nesNote, loopBox, wayBox, resetButton), true, true);
+            waveView.SizeChanged += delegate { FitNote(); };
             waveView.Inset(Row_(zoomButton), true);
             // The title covers no more of the waveform than it needs, and stops short of the list.
             EventHandler fit = delegate { title.Size = new Size(Math.Max(0, Math.Min(TextRenderer.MeasureText(title.Text, title.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 8 + Arrow, waveView.Width - join.Width - 12)), title.Text == "" ? 0 : join.Height); };
@@ -419,9 +431,11 @@ namespace SampCheck
             joinBox.SelectedIndexChanged += delegate
             {
                 if (loading) return;
+                Chip now = ((Kind)joinBox.SelectedItem).Chip;
+                bool other = now != chip;
+                if (other) { chip = now; ShowChip(); ShowWays(); ShowMode(); }
                 Apply();
-                bool now = ((Kind)joinBox.SelectedItem).Snes;
-                if (now != snes) { snes = now; HearAs(); }
+                if (other) HearAs();
             };
             channelBox.SelectedIndexChanged += apply;
             waveView.ViewChanged += ShowZoom;
@@ -441,7 +455,7 @@ namespace SampCheck
             foreach (ComboBox c in new[] { joinBox, loopBox, wayBox, modeBox, outputBox }) c.DropDownClosed += delegate { tree.Focus(); };
             velocityCheck.CheckedChanged += apply;
             octaveBox.ValueChanged += apply; transposeBox.ValueChanged += apply; glideBox.ValueChanged += apply;
-            modeBox.SelectedIndexChanged += delegate { ShowGlide(); Apply(); };
+            modeBox.SelectedIndexChanged += delegate { if (loading) return; mono = modeBox.SelectedIndex == 1; ShowMode(); Apply(); };
             outputBox.SelectedIndexChanged += delegate
             {
                 var o = outputBox.SelectedItem as Output;
@@ -454,6 +468,7 @@ namespace SampCheck
             {
                 piano.Poll();
                 ShowPlay();
+                hopper.Hop(sounding, Environment.TickCount);
                 waveView.ShowHeads(showHeads ? engine.Heads() : new List<Head>());
                 if (waiting && Environment.TickCount - pickedAt > 150 && engine.Wave == null) { waiting = false; info.Text = ""; waveView.Message = "Loading..."; ShowWave(); }
                 string s = StatusText(), n = midiTurn.Waiting ? "MIDI: in another SampCheck window" : midi.Last == "" ? "" : "MIDI: " + midi.Last, p = audio.Status;
@@ -492,7 +507,7 @@ namespace SampCheck
         string StatusText()
         {
             if (waiting && Environment.TickCount - pickedAt > 150) return "Loading " + title.Text + "...";
-            if (converting) return "Converting " + title.Text + " for the SNES...";
+            if (converting) return "Converting " + title.Text + " for the " + (chip == Chip.Nes ? "NES" : "SNES") + "...";
             if (error != "") return error;
             if (audio.Problem != "") return "No sound: " + audio.Problem;
             if (checking) return "Checking for updates...";
@@ -621,8 +636,7 @@ namespace SampCheck
                 if (picked == null) return;
                 engine.AllOff();
                 picked.ChooseRoot(replaceC4);
-                if (engine.Wave != picked) Brr.Describe(picked, engine.Wave);
-                ShowInfo(engine.Wave);
+                if (chip == Chip.None) ShowInfo(picked); else HearAs();
             };
             menu.Items.Insert(menu.Items.Count - 1, detect);
             var playhead = new ToolStripMenuItem("Show the playhead in the waveform") { Checked = showHeads };
@@ -734,7 +748,8 @@ namespace SampCheck
             int id = ++wanted;
             playLoaded = previewCheck.Checked && !quiet;
             converting = false;
-            bool pack = snes;
+            Chip pack = chip;
+            bool once = nesOnce;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Wave w = null, made = null; string problem = null;
@@ -745,7 +760,8 @@ namespace SampCheck
                     {
                         if (id != wanted) return;
                         w = Wave.Load(path, () => id != wanted);
-                        if (pack) made = Brr.Convert(w, () => id != wanted);
+                        w.ChooseRoot(replaceC4);
+                        made = Pack(pack, once, w, () => id != wanted);
                     }
                 }
                 catch (OperationCanceledException) { return; }
@@ -759,23 +775,39 @@ namespace SampCheck
         {
             var s = new StringBuilder();
             foreach (KeyValuePair<string, string> k in w.Info) s.AppendLine(k.Key.PadRight(14) + k.Value);
+            if (w.Notes.Count > 0) s.AppendLine().AppendLine("---");
+            foreach (KeyValuePair<string, string> k in w.Notes) if (k.Key != "") s.AppendLine(k.Key.PadRight(14) + k.Value); else s.AppendLine("(" + k.Value + ")");
             info.Text = s.ToString();
             piano.Root = (int)Math.Round(w.Root);
             piano.Invalidate();
         }
 
-        /// <summary>Changes between the file as it is and as the SNES would have it.</summary>
+        // Gets the other keys ready while the sound is in use.
+        void Fill(Wave w)
+        {
+            int id = wanted;
+            if (w != null && w.Bank != null) w.Bank.Fill((int)Math.Round(w.Root), () => id != wanted);
+        }
+
+        /// <summary>The sound as a console would have it, or null for none.</summary>
+        static Wave Pack(Chip chip, bool once, Wave w, Func<bool> cancelled) { return chip == Chip.Snes ? Brr.Convert(w, cancelled) : chip == Chip.Nes ? Nes.Convert(w, once) : null; }
+
+        void ShowChip() { hopper.Shaded = chip == Chip.Snes; hopper.Visible = chip != Chip.None; }
+
+        /// <summary>Changes between the file as it is and as a console would have it.</summary>
         void HearAs()
         {
             if (picked == null) { if (lastFile != "" && error == "") LoadFile(lastFile); return; }       // still loading, as the other
             int id = ++wanted;
             Wave from = picked;
-            if (!snes) { Swap(from); return; }
+            if (chip == Chip.None) { Swap(from); return; }
+            Chip pack = chip;
+            bool once = nesOnce;
             converting = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Wave made = null; string problem = null;
-                try { lock (loadGate) made = Brr.Convert(from, () => id != wanted); }
+                try { lock (loadGate) made = Pack(pack, once, from, () => id != wanted); }
                 catch (Exception e) { problem = e.Message.Trim(); }
                 try
                 {
@@ -783,7 +815,7 @@ namespace SampCheck
                     {
                         if (id != wanted) return;
                         converting = false;
-                        if (made != null) { Brr.Describe(from, made); Swap(made); }
+                        if (made != null) Swap(made);
                         else error = "Can't convert " + title.Text + ": " + problem;
                     }));
                 }
@@ -797,7 +829,9 @@ namespace SampCheck
             converting = false;
             if (engine.Wave == w) return;
             engine.Wave = w;
+            Fill(w);
             ShowInfo(w);
+            ShowWays();
             ShowWave();
             if (previewCheck.Checked) engine.Preview(PreviewTime);
         }
@@ -805,10 +839,9 @@ namespace SampCheck
         void Loaded(Wave w, Wave made, string problem)
         {
             waiting = false;
-            if (w != null) w.ChooseRoot(replaceC4);
-            if (made != null) Brr.Describe(w, made);
             picked = w;
             engine.Wave = w = made ?? w;
+            Fill(w);
             if (w != null)
             {
                 if (history > 0) { recent.Add(lastFile); title.Invalidate(); }
@@ -823,10 +856,15 @@ namespace SampCheck
                 waveView.Message = problem;
             }
             piano.Invalidate();
+            ShowWays();
             ShowWave();
         }
 
-        void ShowWave() { waveView.Show(engine.Wave, engine.Join, engine.Loop, engine.Way); }
+        void ShowWave()
+        {
+            bool nes = engine.Wave != null && engine.Wave.Bank != null;
+            waveView.Show(engine.Wave, engine.Join, nes ? LoopMode.Section : engine.Loop, nes ? LoopWay.Saved : engine.Way);
+        }
 
         // The scroll bar counts in whole numbers, so a short file needs finer steps than its samples.
         double BarScale() { return Math.Max(1, Math.Min(1000, 1000000000 / engine.Wave.Data.Length)); }
@@ -889,7 +927,7 @@ namespace SampCheck
             Kind[] shown = Array.FindAll(Kinds, k => heavyKinds || !k.Heavy);
             joinBox.Items.Clear();
             joinBox.Items.AddRange(shown);
-            int i = Array.FindIndex(shown, k => k.Join == pick && k.Snes == snes);
+            int i = Array.FindIndex(shown, k => k.Join == pick && k.Chip == chip);
             joinBox.SelectedIndex = i >= 0 ? i : Array.FindIndex(shown, k => k.Join == Join.Steps);
             loading = was;
         }
@@ -906,9 +944,17 @@ namespace SampCheck
             if (channel != midi.Channel || shift != was) { ReleaseKeys(); engine.AllOff(); }     // or their note-offs would be missed
             midi.Channel = channel; midi.Transpose = shift;
             midi.Velocity = velocityCheck.Checked;
-            engine.Mono = modeBox.SelectedIndex == 1; engine.Glide = (float)glideBox.Value / 1000;
+            engine.Mono = mono || chip == Chip.Nes; engine.Glide = (float)glideBox.Value / 1000;
             ShowWave();
             ShowEnvelope();
+        }
+
+        // Stops short of the zoom button.
+        void FitNote()
+        {
+            int room = waveView.Width - playButton.Width - loopButton.Width - zoomButton.Width - 40;
+            nesNote.Size = new Size(Math.Max(0, Math.Min(room, TextRenderer.MeasureText(nesNote.Text, nesNote.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 6)), loopButton.Height);
+            nesNote.Visible = nesNote.Text != "" && room > 60;
         }
 
         /// <summary>Shows the loop settings or the button for them, and lists the ways that the chosen loop can go. "As saved" is only about the loop in the file.</summary>
@@ -919,9 +965,17 @@ namespace SampCheck
             wayBox.Items.Clear();
             foreach (string way in Ways) if (!whole || way != Ways[0]) wayBox.Items.Add(way);
             wayBox.SelectedItem = Ways[(int)(whole ? wholeWay : sectionWay)];
-            loopButton.Visible = !loopOpen;
-            loopBox.Visible = resetButton.Visible = loopOpen;
-            wayBox.Visible = loopOpen && loopBox.SelectedIndex != (int)LoopMode.Off;
+            // For the NES the button changes between a loop and one sample. Without a loop it only says so, and has to stay enabled, or Windows wouldn't show that.
+            bool nes = chip == Chip.Nes, open = loopOpen && !nes;
+            Bank bank = engine.Wave == null ? null : engine.Wave.Bank;
+            ((ThemedButton)loopButton).Faded = nes && (bank == null || !bank.Loops);
+            loopButton.Text = nes && nesOnce && bank != null && bank.Loops ? "\uE8ED" : "\uE8EE";      // the first has a 1 in it
+            Name_(loopButton, !nes ? "Loop it another way" : bank == null ? "In NES mode the loop is always the file's own" : bank.LoopNote);
+            nesNote.Text = nes && bank != null ? bank.Made : "";
+            FitNote();
+            loopButton.Visible = !open;
+            loopBox.Visible = resetButton.Visible = open;
+            wayBox.Visible = open && loopBox.SelectedIndex != (int)LoopMode.Off;
             loading = was;
         }
 
@@ -934,9 +988,16 @@ namespace SampCheck
             Apply();
         }
 
-        void ShowGlide()
+        /// <summary>Shows Poly or Mono, and the glide if there can be one. The NES is always mono, which the row says when pointed at, as a box that is off can't.</summary>
+        void ShowMode()
         {
-            glideLabel.Visible = glideBox.Visible = modeBox.SelectedIndex == 1;
+            bool was = loading, nes = chip == Chip.Nes;
+            loading = true;
+            modeBox.SelectedIndex = mono || nes ? 1 : 0;
+            loading = was;
+            modeBox.Enabled = !nes;
+            tips.SetToolTip(modeBox.Parent, nes ? "The NES plays one sample at a time, so this is always mono, without a glide" : "");
+            glideLabel.Visible = glideBox.Visible = mono && !nes;
             Control.ControlCollection row = modeBox.Parent.Controls;        // Windows can swap the two the first time they show
             row.SetChildIndex(glideLabel, row.GetChildIndex(modeBox) + 1);
             row.SetChildIndex(glideBox, row.GetChildIndex(glideLabel) + 1);
@@ -1124,14 +1185,16 @@ namespace SampCheck
             e.S = Num(s, "sustain", e.S, 0, 1); e.R = Num(s, "release", e.R, 0, Envelope.MaxR);
             heavyKinds = Num(s, "heavykinds", 0, 0, 1) == 1;
             var join = (Join)(int)Num(s, "join", 0, 0, (int)Join.Amiga);
-            snes = join == Join.Gaussian && Num(s, "snes", 0, 0, 1) == 1;
+            chip = (Chip)(int)Num(s, "chip", 0, 0, 2); nesOnce = Num(s, "nesonce", 0, 0, 1) == 1;
+            if (!Array.Exists(Kinds, k => k.Join == join && k.Chip == chip)) chip = Chip.None;
+            ShowChip();
             ShowKinds(join);
             waveView.FitLoop = Num(s, "view", 0, 0, 1) == 1;
             channelBox.SelectedIndex = (int)Num(s, "channel", 0, 0, 16);
             transposeBox.Value = (decimal)Math.Round(Num(s, "transpose", 0, -48, 48));
             volume = Num(s, "volume", 60, 0, 100) / 100;
             octaveBox.Value = (int)Num(s, "octave", 0, -9, 9);
-            modeBox.SelectedIndex = (int)Num(s, "mono", 0, 0, 1); glideBox.Value = (decimal)Math.Round(Num(s, "glide", 100, 0, 5000)); ShowGlide();
+            mono = Num(s, "mono", 0, 0, 1) == 1; glideBox.Value = (decimal)Math.Round(Num(s, "glide", 100, 0, 5000)); ShowMode();
             loopBox.SelectedIndex = (int)Num(s, "loop", 1, 0, 2);
             sectionWay = (LoopWay)(int)Num(s, "looptype", 0, 0, 3);
             wholeWay = (LoopWay)(int)Num(s, "looptypeall", 1, 1, 3);
@@ -1180,9 +1243,9 @@ namespace SampCheck
             put("attack", e.A); put("decay", e.D); put("sustain", e.S); put("release", e.R);
             put("attacktension", e.Attack.Tension); put("decaytension", e.Decay.Tension); put("releasetension", e.Release.Tension);
             put("loop", loopBox.SelectedIndex); put("looptype", (int)sectionWay); put("looptypeall", (int)wholeWay);
-            put("snes", snes ? 1 : 0);
+            put("chip", (int)chip); put("nesonce", nesOnce ? 1 : 0);
             put("join", (int)engine.Join); put("heavykinds", heavyKinds ? 1 : 0); put("view", waveView.FitLoop ? 1 : 0); put("volume", Math.Round(volume * 100)); put("octave", octaveBox.Value);
-            put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("mono", modeBox.SelectedIndex); put("glide", glideBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
+            put("usemidi", useMidi ? 1 : 0); put("midi", wantedDevice); put("channel", channelBox.SelectedIndex); put("transpose", transposeBox.Value); put("mono", mono ? 1 : 0); put("glide", glideBox.Value); put("velocity", velocityCheck.Checked ? 1 : 0);
             put("output", outputId); put("outputname", outputName);
             put("editing", tree.Editable ? 1 : 0);
             put("hidden", tree.ShowHidden ? 1 : 0);

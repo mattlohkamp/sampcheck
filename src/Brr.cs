@@ -38,9 +38,8 @@ namespace SampCheck
         public static void Describe(Wave w, Wave made)
         {
             made.Root = w.Root;
-            made.Info = new List<KeyValuePair<string, string>>(w.Info);
-            int row = 0;        // first, as they are what one listens for
-            Action<string, string> add = (k, v) => made.Info.Insert(row++, new KeyValuePair<string, string>(k, v));
+            made.Info = w.Info;
+            Action<string, string> add = (k, v) => made.Notes.Add(new KeyValuePair<string, string>(k, v));
             long size = (long)made.Data.Length / Block * Bytes * (made.Right == null ? 1 : 2);
             add("SNES size", size.ToString("N0") + " bytes" + (size > Memory ? ", too big for its 64 KB" : ""));
             if (!w.HasLoop) return;

@@ -16,6 +16,10 @@ namespace SampCheck
         public LoopWay Way = LoopWay.Forward;      // what the file says its loop does
         public uint LoopCount;          // how many times the file says to play it, or 0 for forever
         public double Root = 60;        // MIDI note, with fraction
+        public Bank Bank;               // what to play for each key instead, or null. The wave is then only what is shown.
+        /// <summary>What a console made of it, to show below the details. A note without a key is a remark.</summary>
+        public List<KeyValuePair<string, string>> Notes = new List<KeyValuePair<string, string>>();
+        public bool LoopFails;          // the loop is shown, but what plays the sound can't do it
         string savedRoot = "not stored, using C4";
         double saved = -1, detected = -1;       // MIDI notes, or -1
         public List<KeyValuePair<string, string>> Info = new List<KeyValuePair<string, string>>();

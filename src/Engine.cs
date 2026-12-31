@@ -117,6 +117,22 @@ namespace SampCheck
             return sum;
         }
 
+        public const int Reach = Zero;
+
+        /// <summary>The same for the latest samples of an endless wave, in a list that starts over when it is full.</summary>
+        internal static double Held(float[] ring, double pos, double wide)
+        {
+            long first = Math.Max(0, (long)Math.Floor(pos - Zero * wide)), last = (long)Math.Floor(pos + Zero * wide);
+            double sum = 0, before = Sum((first - pos) / wide);
+            for (long k = first; k <= last; k++)
+            {
+                double after = Sum((k + 1 - pos) / wide);
+                sum += ring[k % ring.Length] * (after - before);
+                before = after;
+            }
+            return sum;
+        }
+
         // The weights of the samples before, at, after and two after a position, which is f past the second.
         static void Four(Join join, double f, out double a, out double b, out double c, out double e)
         {
@@ -241,8 +257,12 @@ namespace SampCheck
     {
         class Voice
         {
-            public Wave Wave;
+            public Wave Home, Wave;             // the one that is shown, and what plays, which is another if it has a bank
+            public double Scale = 1;            // from a position in what plays to one in what is shown
             public Thin Thin;                   // null if the loop has a play count, which it can't do
+            public Nes.Baker Baker;             // if it has a bank
+            public double Leave = double.PositiveInfinity;      // where it has to let go, to be done by its end
+            public bool Quick;                  // it is only cut off, which is no part of the envelope
             public bool Pedal;
             public int Wrap, Length, Turn;     // the loop, as Reader.At takes it
             public long Stop;                   // where the loop is over
@@ -289,10 +309,18 @@ namespace SampCheck
             lock (gate)
                 foreach (Voice v in voices)
                 {
+                    if (v.Home != wave) continue;
+                    if (wave.Bank != null)
+                    {
+                        double shown = v.Pos * v.Scale;
+                        if (wave.Bank.Round > 0 && shown >= wave.Bank.Start) shown = wave.Bank.Start + (shown - wave.Bank.Start) % wave.Bank.Round / wave.Bank.Round * wave.LoopLength;
+                        if (shown < wave.Data.Length) heads.Add(new Head { Pos = shown, Level = v.Level });
+                        continue;
+                    }
                     double at = v.Length > 0 && v.Pos >= v.Wrap ? v.Wrap - v.Length + (v.Pos - v.Wrap) % v.Length : v.Pos;
                     if (v.Pos >= v.Stop) at = v.Turn + (v.Pos - v.Stop);
                     else if (at >= v.Turn && v.Length > 0) at = Math.Max(2.0 * v.Turn - v.Wrap, 2.0 * v.Turn - 1 - at);      // on its way back
-                    if (v.Wave == wave && at < wave.Data.Length) heads.Add(new Head { Pos = at, Level = v.Level });
+                    if (at < wave.Data.Length) heads.Add(new Head { Pos = at, Level = v.Level });
                 }
             return heads;
         }
@@ -300,6 +328,8 @@ namespace SampCheck
         public void NoteOn(int note, double velocity)
         {
             if (note < 0 || note > 127) return;
+            Wave now = wave;
+            if (now != null && now.Bank != null) now.Bank.Get(note);        // it may have to be made, which should hold nothing up
             lock (gate)
             {
                 down[note] = true;
@@ -318,7 +348,7 @@ namespace SampCheck
         void MoveTo(int note)
         {
             Voice on = Current();
-            bool slides = on != null && Glide > 0 && on.Note != note && on.Pos < on.End;
+            bool slides = on != null && Glide > 0 && on.Note != note && on.Pos < on.End && wave.Bank == null;
             foreach (Voice v in voices) if (v != on || !slides) Release(v, 0.005);
             if (!slides) { Start(note, struck[note]); return; }
             on.Note = note; on.Pedal = false;
@@ -331,6 +361,21 @@ namespace SampCheck
         {
             if (voices.Count >= MaxVoices) voices.RemoveAt(0);
             int wrap, length, turn;
+            Bank bank = wave.Bank;
+            if (bank != null)
+            {
+                Bank.Part made = bank.Get(note);
+                Wave part = made.Wave;
+                part.Unfold(LoopMode.Section, LoopWay.Saved, out wrap, out length, out turn);
+                var b = new Voice
+                {
+                    Home = wave, Wave = part, Scale = made.Scale, Wrap = wrap, Length = length, Turn = turn, Stop = long.MaxValue,
+                    End = length == 0 ? part.Data.Length : double.PositiveInfinity, Note = note, Gain = velocity * velocity, Ratio = made.Rate, Baker = new Nes.Baker()
+                };
+                if (bank.Once) b.Leave = Math.Max(Nes.Most * 4, Nes.Most * 8 - Env.R * made.Rate);       // at the latest halfway, however long the release is
+                voices.Add(b);
+                return b;
+            }
             wave.Unfold(Loop, Way, out wrap, out length, out turn);
             long stop = wave.LoopStop(Loop, Way);
             if (thin == null || !thin.Fits(wrap, length, turn))
@@ -340,7 +385,7 @@ namespace SampCheck
             }
             var v = new Voice
             {
-                Wave = wave, Thin = stop == long.MaxValue ? thin : null, Wrap = wrap, Length = length, Turn = turn, Stop = stop,
+                Home = wave, Wave = wave, Thin = stop == long.MaxValue ? thin : null, Wrap = wrap, Length = length, Turn = turn, Stop = stop,
                 End = length == 0 ? wave.Data.Length : stop == long.MaxValue ? double.PositiveInfinity : (double)stop + wave.Data.Length - turn,
                 Note = note, Gain = velocity * velocity,
                 Ratio = Ratio(note)
@@ -357,7 +402,7 @@ namespace SampCheck
                 if (wave == null) return;
                 foreach (Voice v in voices) if (v.Hold >= 0) Release(v, 0.005);
                 Voice p = Start((int)Math.Round(wave.Root), 1);
-                p.Hold = p.Length == 0 || p.End <= 60.0 * wave.Rate ? double.MaxValue : Loop == LoopMode.Whole ? Math.Max(seconds, (double)p.Length / wave.Rate) : seconds;
+                p.Hold = p.Length == 0 || p.End <= 60.0 * wave.Rate ? double.MaxValue : Loop == LoopMode.Whole && wave.Bank == null ? Math.Max(seconds, (double)p.Length / wave.Rate) : seconds;
             }
         }
 
@@ -404,7 +449,7 @@ namespace SampCheck
         static void Release(Voice v, double time)
         {
             if (v.Stage == 3 && time < 0) return;
-            v.Stage = 3; v.From = v.Level; v.Phase = 0; v.ReleaseTime = time;
+            v.Stage = 3; v.From = v.Level; v.Phase = 0; v.ReleaseTime = time; v.Quick = time >= 0;
         }
 
         /// <summary>Fills interleaved stereo.</summary>
@@ -427,7 +472,16 @@ namespace SampCheck
                     for (int i = 0; i < frames; i++)
                     {
                         if (v.Hold >= 0 && v.Stage > 0 && v.Stage < 3 && (v.Hold -= 1.0 / rate) <= 0) { Release(v, -1); v.Hold = 0; }
+                        if (v.Pos >= v.Leave && v.Stage < 3) { Release(v, Math.Max(.002, (Nes.Most * 8 - v.Pos) / v.Ratio)); v.Quick = false; }
                         if (!Advance(v, rate) || v.Pos > v.End + 16) { alive = false; break; }
+                        if (v.Baker != null)
+                        {
+                            double loud = v.Quick ? v.From : v.Level;
+                            float one = (float)(v.Baker.At(v.Wave.Data, v.Wrap, v.Length, v.Pos, step, loud * v.Gain) * (v.Quick && loud > 0 ? v.Level / loud : 1) * volume);
+                            output[i * 2] += one; output[i * 2 + 1] += one;
+                            v.Pos += step;
+                            continue;
+                        }
                         double right, left = level > 0 ? v.Thin.At(level, v.Pos, step, out right) : Reader.At(v.Wave.Data, v.Wave.Right, v.Wrap, v.Length, v.Pos, step, join, out right, v.Turn, v.Stop), gain = v.Level * v.Gain * volume;
                         if (join == Join.Amiga) { left = v.Low += (left - v.Low) * pass; right = v.LowRight += (right - v.LowRight) * pass; }
                         output[i * 2] += (float)(left * gain);
